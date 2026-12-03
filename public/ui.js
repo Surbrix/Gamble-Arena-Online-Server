@@ -295,15 +295,15 @@ export function createUI(app) {
           if (m.t === 'err') say(msg, m.msg, 'lose');
         },
         tick(now) {
-          g.fillStyle = '#0d1a3a'; g.fillRect(0, 0, cv.width, cv.height);
-          g.fillStyle = '#e8f4ff';
+          g.fillStyle = '#0e1120'; g.fillRect(0, 0, cv.width, cv.height);
+          g.fillStyle = '#ffffff';
           for (let r = 0; r < S.PK_ROWS; r++) for (let j = 0; j < r + 3; j++) { g.beginPath(); g.arc(cx + (j - (r + 2) / 2) * sp, top + r * dy, 4, 0, 7); g.fill(); }
           const mult = S.PK[risk.value];
-          g.font = '700 11px Segoe UI'; g.textAlign = 'center'; g.textBaseline = 'middle';
-          for (let i = 0; i <= 12; i++) { const x = cx + (i - 6) * sp, y = top + 12 * dy + 6; g.fillStyle = S.binColor(i); g.fillRect(x - sp / 2 + 2, y, sp - 4, 26); g.fillStyle = '#1a0a05'; g.fillText(mult[i] + 'x', x, y + 13); }
+          g.font = '800 11px Inter, Segoe UI, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+          for (let i = 0; i <= 12; i++) { const x = cx + (i - 6) * sp, y = top + 12 * dy + 6; g.fillStyle = S.binColor(i); g.fillRect(x - sp / 2 + 2, y, sp - 4, 26); g.fillStyle = '#0e1120'; g.fillText(mult[i] + 'x', x, y + 13); }
           for (let i = balls.length - 1; i >= 0; i--) {
             const b = balls[i], p = S.plinkoPos(b.path, (now - b.t0) / 1000);
-            g.fillStyle = b.mine ? '#ff4d5a' : 'rgba(255,255,255,.5)'; g.beginPath(); g.arc(cx + p.x * sp, top + p.y * dy - 9, 8, 0, 7); g.fill();
+            g.fillStyle = b.mine ? '#ffc928' : 'rgba(165,172,201,.55)'; g.beginPath(); g.arc(cx + p.x * sp, top + p.y * dy - 9, 8, 0, 7); g.fill();
             if (p.done) { balls.splice(i, 1); if (b.mine) say(msg, b.m.win ? `${b.m.mult}x: +${b.m.win.toLocaleString()} coins` : `${b.m.mult}x: no coins`, b.m.mult >= 1 ? 'win' : 'lose'); }
           }
         },
@@ -330,9 +330,9 @@ export function createUI(app) {
         },
         tick(now) {
           if (!rolling) return;
-          if (now - rolling < 800 || !result) { big.textContent = (Math.random() * 100).toFixed(2); big.style.color = '#f5d27a'; return; }
+          if (now - rolling < 800 || !result) { big.textContent = (Math.random() * 100).toFixed(2); big.style.color = '#ffc928'; return; }
           rolling = 0; btn.disabled = false;
-          big.textContent = result.roll.toFixed(2); big.style.color = result.won ? '#7dff9b' : '#ff8a8a';
+          big.textContent = result.roll.toFixed(2); big.style.color = result.won ? '#1fdb7d' : '#ff4d63';
           say(msg, result.won ? `Under ${result.target}! +${result.win.toLocaleString()} coins` : `Over ${result.target}. Lost.`, result.won ? 'win' : 'lose');
         },
       };
@@ -409,7 +409,7 @@ export function createUI(app) {
       const msg = h(`<div class="msg"></div>`), btn = h(`<button class="big">SPIN</button>`), info = h(`<div class="muted"></div>`);
       body.append(cv, h('<div class="row"></div>'), msg, info);
       body.children[1].append(btn);
-      const prizes = app.wheel(), cols = ['#c4161c', '#d4a440', '#1f8a4c', '#2b6cd6', '#7a2bd6', '#c4161c', '#d4a440', '#1f8a4c', '#2b6cd6', '#111'];
+      const prizes = app.wheel(), cols = ['#e5304f', '#f5a524', '#17a865', '#3b6cf6', '#8b5cf6', '#e5304f', '#f5a524', '#17a865', '#3b6cf6', '#2b3150'];
       const A = Math.PI * 2 / prizes.length;
       let rot = 0, spin = null;
       const draw = () => {
@@ -419,12 +419,12 @@ export function createUI(app) {
         prizes.forEach((p, i) => {
           const a0 = -Math.PI / 2 + i * A - A / 2;
           g.fillStyle = cols[i]; g.beginPath(); g.moveTo(0, 0); g.arc(0, 0, 150, a0, a0 + A); g.closePath(); g.fill();
-          g.strokeStyle = '#f5d27a'; g.lineWidth = 3; g.stroke();
-          g.save(); g.rotate(-Math.PI / 2 + i * A); g.fillStyle = '#fff'; g.font = '800 20px Segoe UI'; g.textAlign = 'right'; g.textBaseline = 'middle'; g.fillText(p >= 1000 ? p / 1000 + 'K' : p, 138, 0); g.restore();
+          g.strokeStyle = '#171b2e'; g.lineWidth = 4; g.stroke();
+          g.save(); g.rotate(-Math.PI / 2 + i * A); g.fillStyle = '#fff'; g.font = '800 20px Inter, Segoe UI, sans-serif'; g.textAlign = 'right'; g.textBaseline = 'middle'; g.fillText(p >= 1000 ? p / 1000 + 'K' : p, 138, 0); g.restore();
         });
         g.restore();
-        g.strokeStyle = '#d4a440'; g.lineWidth = 8; g.beginPath(); g.arc(c, c, 152, 0, 7); g.stroke();
-        g.fillStyle = '#d4a440'; g.beginPath(); g.arc(c, c, 24, 0, 7); g.fill();
+        g.strokeStyle = '#2b3150'; g.lineWidth = 10; g.beginPath(); g.arc(c, c, 152, 0, 7); g.stroke();
+        g.fillStyle = '#ffc928'; g.beginPath(); g.arc(c, c, 24, 0, 7); g.fill();
         g.fillStyle = '#fff'; g.beginPath(); g.moveTo(c - 14, 6); g.lineTo(c + 14, 6); g.lineTo(c, 34); g.closePath(); g.fill();
       };
       const upd = () => {
@@ -486,7 +486,7 @@ export function createUI(app) {
       title.textContent = 'Settings';
       const s = app.snd;
       const opt = app.options();
-      const toggle = (label, key) => { const r = h(`<div class="toggle"><span>${label}</span><button>${opt[key] ? 'On' : 'Off'}</button></div>`); const b = r.querySelector('button'); b.onclick = () => { opt[key] = !opt[key]; b.textContent = opt[key] ? 'On' : 'Off'; app.saveOptions(); }; return r; };
+      const toggle = (label, key) => { const r = h(`<div class="toggle"><span>${label}</span><button class="${opt[key] ? 'on' : ''}">${opt[key] ? 'On' : 'Off'}</button></div>`); const b = r.querySelector('button'); b.onclick = () => { opt[key] = !opt[key]; b.textContent = opt[key] ? 'On' : 'Off'; b.classList.toggle('on', opt[key]); app.saveOptions(); }; return r; };
       const fov = h(`<div class="vol"><span>Field of view</span><input type="range" min="60" max="100" step="1" value="${opt.fov}"><span>${opt.fov}°</span></div>`);
       const fi = fov.querySelector('input'); fi.oninput = () => { opt.fov = +fi.value; fov.lastChild.textContent = fi.value + '°'; app.saveOptions(); };
       body.append(h('<h3 style="text-align:center;margin:4px">View</h3>'), fov, toggle('Show player names', 'names'), toggle('Show controls panel (H)', 'controls'), toggle('Show first-person hands', 'hands'), toggle('Hide all chat (M)', 'chatOff'));

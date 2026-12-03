@@ -41,13 +41,13 @@ export const crMult = ms => Math.floor(Math.exp(CR_RATE * ms) * 100) / 100;
 // st: { phase, endAt (local ms), runAt (local ms), point, history, bets }
 export function drawCrash(g, W, H, st, now) {
   const k = H / 512;
-  g.fillStyle = '#0d0710'; g.fillRect(0, 0, W, H);
-  g.strokeStyle = 'rgba(255,255,255,.07)'; g.lineWidth = 1;
+  g.fillStyle = '#0e1120'; g.fillRect(0, 0, W, H);
+  g.strokeStyle = 'rgba(255,255,255,.05)'; g.lineWidth = 1;
   for (let x = 0; x < W; x += 64 * k) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, H); g.stroke(); }
   for (let y = 0; y < H; y += 64 * k) { g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); }
   g.textAlign = 'center'; g.textBaseline = 'middle';
   const sideW = st.bets && st.bets.length ? 230 * k : 0, plotW = W - sideW;
-  if (!st.phase) { g.fillStyle = '#fff'; g.font = `700 ${40 * k}px Segoe UI`; g.fillText('CRASH', plotW / 2, H / 2); return; }
+  if (!st.phase) { g.fillStyle = '#fff'; g.font = `700 ${40 * k}px Inter, Segoe UI, sans-serif`; g.fillText('CRASH', plotW / 2, H / 2); return; }
   if (st.phase === 'run' || st.phase === 'crashed') {
     const el = st.phase === 'run' ? now - st.runAt : Math.log(st.point || 1) / CR_RATE;
     const m = st.phase === 'run' ? crMult(el) : st.point;
@@ -55,31 +55,31 @@ export function drawCrash(g, W, H, st, now) {
     const X = t => 50 * k + t / tMax * (plotW - 90 * k), Y = v => H - 50 * k - (v - 1) / (mMax - 1) * (H - 140 * k);
     g.beginPath(); g.moveTo(X(0), Y(1));
     for (let i = 1; i <= 60; i++) { const t = el * i / 60; g.lineTo(X(t), Y(Math.exp(CR_RATE * t))); }
-    const col = st.phase === 'run' ? '#41ff8a' : '#ff3b4a';
+    const col = st.phase === 'run' ? '#1fdb7d' : '#ff4d63';
     g.strokeStyle = col; g.lineWidth = 6 * k; g.shadowColor = col; g.shadowBlur = 18 * k; g.stroke(); g.shadowBlur = 0;
-    g.lineTo(X(el), Y(1)); g.closePath(); g.fillStyle = st.phase === 'run' ? 'rgba(65,255,138,.12)' : 'rgba(255,59,74,.12)'; g.fill();
-    g.fillStyle = col; g.font = `900 ${110 * k}px Segoe UI`; g.fillText(m.toFixed(2) + 'x', plotW / 2, H * 0.42);
-    if (st.phase === 'crashed') { g.font = `800 ${44 * k}px Segoe UI`; g.fillText('CRASHED', plotW / 2, H * 0.62); }
+    g.lineTo(X(el), Y(1)); g.closePath(); g.fillStyle = st.phase === 'run' ? 'rgba(31,219,125,.14)' : 'rgba(255,77,99,.12)'; g.fill();
+    g.fillStyle = col; g.font = `900 ${110 * k}px Inter, Segoe UI, sans-serif`; g.fillText(m.toFixed(2) + 'x', plotW / 2, H * 0.42);
+    if (st.phase === 'crashed') { g.font = `800 ${44 * k}px Inter, Segoe UI, sans-serif`; g.fillText('CRASHED', plotW / 2, H * 0.62); }
   } else {
     const left = Math.max(0, (st.endAt - now) / 1000);
-    g.fillStyle = '#f5d27a'; g.font = `800 ${46 * k}px Segoe UI`; g.fillText('PLACE YOUR BETS', plotW / 2, H * 0.38);
-    g.fillStyle = '#fff'; g.font = `700 ${80 * k}px Segoe UI`; g.fillText(left.toFixed(1) + 's', plotW / 2, H * 0.58);
+    g.fillStyle = '#ffc928'; g.font = `800 ${46 * k}px Inter, Segoe UI, sans-serif`; g.fillText('PLACE YOUR BETS', plotW / 2, H * 0.38);
+    g.fillStyle = '#fff'; g.font = `700 ${80 * k}px Inter, Segoe UI, sans-serif`; g.fillText(left.toFixed(1) + 's', plotW / 2, H * 0.58);
   }
   // history
-  g.font = `700 ${22 * k}px Segoe UI`; g.textAlign = 'center';
+  g.font = `700 ${22 * k}px Inter, Segoe UI, sans-serif`; g.textAlign = 'center';
   (st.history || []).slice(0, 8).forEach((v, i) => {
     const x = 60 * k + i * 82 * k, y = 30 * k;
-    g.fillStyle = v >= 2 ? 'rgba(65,255,138,.25)' : 'rgba(255,59,74,.25)'; g.fillRect(x - 36 * k, y - 15 * k, 72 * k, 30 * k);
-    g.fillStyle = v >= 2 ? '#41ff8a' : '#ff6b76'; g.fillText(v.toFixed(2) + 'x', x, y);
+    g.fillStyle = v >= 2 ? 'rgba(31,219,125,.16)' : 'rgba(255,77,99,.16)'; g.fillRect(x - 36 * k, y - 15 * k, 72 * k, 30 * k);
+    g.fillStyle = v >= 2 ? '#1fdb7d' : '#ff6b7d'; g.fillText(v.toFixed(2) + 'x', x, y);
   });
   // players
   if (sideW) {
-    g.fillStyle = 'rgba(255,255,255,.06)'; g.fillRect(plotW, 0, sideW, H);
-    g.textAlign = 'left'; g.font = `700 ${20 * k}px Segoe UI`;
+    g.fillStyle = '#171b2e'; g.fillRect(plotW, 0, sideW, H);
+    g.textAlign = 'left'; g.font = `700 ${20 * k}px Inter, Segoe UI, sans-serif`;
     st.bets.slice(0, 12).forEach(([, name, color, amt, out], i) => {
       const y = 34 * k + i * 36 * k;
       g.fillStyle = color; g.fillText(name, plotW + 12 * k, y);
-      g.textAlign = 'right'; g.fillStyle = out ? '#41ff8a' : (st.phase === 'crashed' ? '#ff6b76' : '#ddd');
+      g.textAlign = 'right'; g.fillStyle = out ? '#1fdb7d' : (st.phase === 'crashed' ? '#ff6b7d' : '#a5acc9');
       g.fillText(out ? out.toFixed(2) + 'x' : amt.toLocaleString(), W - 12 * k, y); g.textAlign = 'left';
     });
   }

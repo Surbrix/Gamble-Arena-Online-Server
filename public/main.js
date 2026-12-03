@@ -690,4 +690,4 @@ function frame(now) {
 }
 requestAnimationFrame(frame);
 
-window.__ga = { me, W, state, avatars, ui, send, scene, camera, renderer, snd, hands, npcs, sit, stand, opts }; // for testing from the console
+window.__ga = { me, W, state, avatars, ui, send, scene, camera, renderer, snd, hands, npcs, sit, stand, opts, tbar, banner, toast }; // for testing from the console
