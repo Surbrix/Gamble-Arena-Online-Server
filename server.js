@@ -130,9 +130,9 @@ const online = () => [...clients.values()].filter(c => c.joined);
 function send(c, m) { if (c && c.joined) sendFrame(c.sock, JSON.stringify(m)); }
 function broadcast(m, except) { const s = JSON.stringify(m); for (const c of clients.values()) if (c.joined && c !== except) sendFrame(c.sock, s); }
 function acct(key) { return bank[key] || (bank[key] = { coins: START_COINS, best: 0 }); }
-function sendCoins(key) { for (const c of online()) if (c.key === key) send(c, { t: 'coins', coins: bank[key].coins }); }
+function sendCoins(key, bjPayout) { for (const c of online()) if (c.key === key) send(c, { t: 'coins', coins: bank[key].coins, bjPayout }); }
 // add / take coins by account key, so a payout still lands if the player disconnected mid-game
-function give(key, n) { n = Math.floor(n); if (n <= 0) return; const a = acct(key); a.coins += n; if (a.coins > a.best) a.best = a.coins; dirty = true; sendCoins(key); }
+function give(key, n, blackjack = false) { n = Math.floor(n); if (n <= 0) return; const a = acct(key); a.coins += n; if (a.coins > a.best) a.best = a.coins; dirty = true; sendCoins(key, blackjack ? n : undefined); }
 function validBet(n) { return Number.isInteger(n) && n >= 1 && n <= MAX_BET; }
 function take(c, n) {
   if (!validBet(n)) { send(c, { t: 'err', msg: 'Bets are 1 to ' + MAX_BET + ' coins.' }); return false; }
@@ -291,7 +291,7 @@ function join(c, key, color) {
   broadcast({ t: 'toast', text: c.name + ' entered the casino' }, c);
   console.log('join', c.name);
 }
-const pinfo = c => ({ id: c.id, name: c.name, color: c.color, x: c.x, y: c.y, z: c.z, ry: c.ry, lvl: c.lvl || 1, eq: (bank[c.key] && bank[c.key].eq) || {} });
+const pinfo = c => ({ id: c.id, name: c.name, color: c.color, x: c.x, y: c.y, z: c.z, ry: c.ry, an: c.an || 0, lvl: c.lvl || 1, eq: (bank[c.key] && bank[c.key].eq) || {} });
 function drop(c) {
   if (!clients.has(c.id)) return;
   clients.delete(c.id);
@@ -437,7 +437,7 @@ const slotBusy = new Map(); // machine -> until time
 H.slot = (c, m) => {
   const mi = m.m | 0;
   if (mi < 0 || mi >= SLOT_COUNT) return;
-  if ((slotBusy.get(mi) || 0) > Date.now()) return;
+  if ((slotBusy.get(mi) || 0) > Date.now()) return send(c, { t: 'err', msg: 'This machine is still spinning.' });
   if (!take(c, m.bet)) return;
   const reels = [reel(), reel(), reel()], mult = slotMult(reels), win = Math.floor(m.bet * mult);
   slotBusy.set(mi, Date.now() + 2100);
@@ -466,7 +466,7 @@ function rlPays(k, n) {
 }
 function rlState() {
   return { t: 'rl', phase: rl.phase, left: Math.max(0, rl.end - Date.now()), result: rl.phase === 'bet' ? null : rl.result, history: rl.history,
-    bets: rl.bets.map(b => [b.id, b.name, b.color, b.k, b.amt]) };
+    bets: rl.bets.map(b => [b.id, b.name, b.color, b.k, b.amt, rl.phase === 'show' ? rlPays(b.k, rl.result) : null]) };
 }
 H.rl_bet = (c, m) => {
   if (rl.phase !== 'bet' || rl.end - Date.now() < 300) return send(c, { t: 'err', msg: 'Bets are closed. Wait for the next spin.' });
@@ -587,17 +587,27 @@ function handVal(cards) {
   return t;
 }
 const natural = cards => cards.length === 2 && handVal(cards) === 21;
+// Splitting: a first two-card pair of the same value (two 8s, or any two 10-value cards) can be split once into two hands,
+// each with a wager equal to the original. Each hand is then played on its own (hit / stand / double). Split aces get one card each.
+// A 21 on a split hand is not a blackjack (pays 1:1).
+const cardVal = c => { const r = c.slice(0, -1); return r === 'A' ? 11 : 'JQK'.includes(r) ? 10 : +r; };
+const canSplit = s => !s.cards2 && s.cards.length === 2 && cardVal(s.cards[0]) === cardVal(s.cards[1]);
+const isNatural = (s, cards) => !s.cards2 && natural(cards);
 function bjState() {
   const hide = bj.phase === 'play';
   return { t: 'bj', phase: bj.phase, left: Math.max(0, bj.end - Date.now()), turn: bj.turn,
-    seats: bj.seats.map(s => s && { id: s.id, name: s.name, color: s.color, bet: s.bet, cards: s.cards, total: s.cards.length ? handVal(s.cards) : 0, result: s.result, left: s.gone }),
+    seats: bj.seats.map(s => s && { id: s.id, name: s.name, color: s.color, bet: s.bet, cards: s.cards, total: s.cards.length ? handVal(s.cards) : 0, result: s.result, left: s.gone,
+      ...(s.cards2 ? { cards2: s.cards2, bet2: s.bet2, total2: handVal(s.cards2), result2: s.result2, hand: s.on } : {}) }),
     dealer: hide ? [bj.dealer[0], '??'] : bj.dealer, dtotal: hide ? null : (bj.dealer.length ? handVal(bj.dealer) : 0) };
 }
 const bjPush = () => broadcast(bjState());
 H.bj_sit = (c, m) => {
   const i = m.seat | 0;
-  if (i < 0 || i > 3 || bj.seats[i] || bj.seats.some(s => s && s.key === c.key)) return;
-  bj.seats[i] = { id: c.id, key: c.key, name: c.name, color: c.color, bet: 0, cards: [], result: '', done: false, gone: false };
+  if (i < 0 || i > 3) return;
+  const own = bj.seats.find(s => s && s.key === c.key);
+  if (own) return send(c, { t: 'err', msg: own.gone ? 'Your last hand is still being played out. Try again when it ends.' : 'You already have a seat at this table.' });
+  if (bj.seats[i]) return send(c, { t: 'err', msg: 'That seat was just taken.' });
+  bj.seats[i] = { id: c.id, key: c.key, name: c.name, color: c.color, bet: 0, cards: [], result: '', done: false, gone: false, cards2: null, bet2: 0, result2: '', on: 0 };
   bjPush();
 };
 function bjLeave(c, disconnected) {
@@ -610,11 +620,12 @@ function bjLeave(c, disconnected) {
   if (s.bet && (bj.phase === 'bet' || bj.phase === 'idle')) give(s.key, s.bet);
   bj.seats[i] = null;
   if (bj.phase === 'bet' && !bj.seats.some(x => x && x.bet)) bj.phase = 'idle';
+  else if (bj.phase === 'bet' && bj.seats.filter(Boolean).every(x => x.bet)) { bjDeal(); return; } // everyone left at the table has bet
   bjPush();
 }
 H.bj_leave = (c) => bjLeave(c, false);
 H.bj_bet = (c, m) => {
-  if (bj.phase !== 'idle' && bj.phase !== 'bet') return send(c, { t: 'err', msg: 'Wait for this hand to finish.' });
+  if ((bj.phase !== 'idle' && bj.phase !== 'bet') || (bj.phase === 'bet' && Date.now() >= bj.end)) return send(c, { t: 'err', msg: 'Wait for this hand to finish.' });
   const s = bj.seats.find(x => x && x.key === c.key);
   if (!s || s.bet) return;
   if (!take(c, m.amt)) return;
@@ -625,7 +636,7 @@ H.bj_bet = (c, m) => {
 };
 function bjDeal() {
   bj.dealer = [draw(), draw()];
-  for (const s of bj.seats) if (s && s.bet) { s.cards = [draw(), draw()]; s.done = natural(s.cards); s.result = ''; }
+  for (const s of bj.seats) if (s && s.bet) { s.cards = [draw(), draw()]; s.done = natural(s.cards); s.result = ''; s.cards2 = null; s.bet2 = 0; s.result2 = ''; s.on = 0; }
   bj.phase = 'play'; bj.turn = -1;
   if (natural(bj.dealer)) { for (const s of bj.seats) if (s && s.bet) s.done = true; bjDealer(); return; }
   bjNextTurn();
@@ -638,20 +649,32 @@ function bjNextTurn() {
   bjDealer();
 }
 H.bj_act = (c, m) => {
-  if (bj.phase !== 'play') return;
+  if (bj.phase !== 'play' || Date.now() >= bj.end) return;
   const s = bj.seats[bj.turn];
   if (!s || s.key !== c.key || s.done) return;
-  if (m.a === 'hit') { s.cards.push(draw()); if (handVal(s.cards) >= 21) s.done = true; }
-  else if (m.a === 'stand') s.done = true;
+  const hand = s.on ? s.cards2 : s.cards;
+  // finish the hand in play: after the first of two split hands, play moves to the second
+  const next = () => { if (s.cards2 && !s.on) { s.on = 1; if (handVal(s.cards2) >= 21) s.done = true; } else s.done = true; };
+  if (m.a === 'hit') { hand.push(draw()); if (handVal(hand) >= 21) next(); }
+  else if (m.a === 'stand') next();
   else if (m.a === 'double') {
-    if (s.cards.length !== 2 || !take(c, s.bet)) return;
-    s.bet *= 2; s.cards.push(draw()); s.done = true;
+    const amt = s.on ? s.bet2 : s.bet;
+    if (hand.length !== 2 || !take(c, amt)) return;
+    if (s.on) s.bet2 *= 2; else s.bet *= 2;
+    hand.push(draw()); next();
+  } else if (m.a === 'split') {
+    if (!canSplit(s) || !take(c, s.bet)) return;
+    const aces = cardVal(s.cards[0]) === 11;
+    s.cards2 = [s.cards.pop()]; s.bet2 = s.bet; s.on = 0;
+    s.cards.push(draw()); s.cards2.push(draw());
+    if (aces) s.done = true; // split aces: one card each
+    else if (handVal(s.cards) >= 21) next();
   } else return;
   if (s.done) bjNextTurn(); else { bj.end = Date.now() + BJ_TURN; bjPush(); }
 };
 function bjDealer() {
   bj.phase = 'dealer'; bj.turn = -1; bj.busy = true;
-  const anyLive = bj.seats.some(s => s && s.bet && handVal(s.cards) <= 21 && !natural(s.cards));
+  const anyLive = bj.seats.some(s => s && s.bet && ((handVal(s.cards) <= 21 && !isNatural(s, s.cards)) || (s.cards2 && handVal(s.cards2) <= 21)));
   bjPush();
   const step = () => {
     if (anyLive && handVal(bj.dealer) < 17) { bj.dealer.push(draw()); bjPush(); setTimeout(step, 900); return; }
@@ -664,20 +687,24 @@ function bjSettle() {
   const d = handVal(bj.dealer), dn = natural(bj.dealer);
   for (const s of bj.seats) {
     if (!s || !s.bet) continue;
-    const p = handVal(s.cards), pn = natural(s.cards);
-    let win = 0;
-    if (p > 21) s.result = 'Bust';
-    else if (pn && !dn) { win = Math.floor(s.bet * 2.5); s.result = 'Blackjack!'; }
-    else if (dn && !pn) s.result = 'Dealer blackjack';
-    else if (pn && dn) { win = s.bet; s.result = 'Push'; }
-    else if (d > 21) { win = s.bet * 2; s.result = 'Dealer bust - win'; }
-    else if (p > d) { win = s.bet * 2; s.result = 'Win'; }
-    else if (p === d) { win = s.bet; s.result = 'Push'; }
-    else s.result = 'Lose';
-    give(s.key, win);
-    if (win > s.bet) track(s.key, 'bjwin');
+    const one = (cards, bet) => {
+      const p = handVal(cards), pn = isNatural(s, cards);
+      if (p > 21) return [0, 'Bust'];
+      if (pn && !dn) return [Math.floor(bet * 2.5), 'Blackjack!'];
+      if (dn && !pn) return [0, 'Dealer blackjack'];
+      if (pn && dn) return [bet, 'Push'];
+      if (d > 21) return [bet * 2, 'Dealer bust - win'];
+      if (p > d) return [bet * 2, 'Win'];
+      if (p === d) return [bet, 'Push'];
+      return [0, 'Lose'];
+    };
+    let [win, r1] = one(s.cards, s.bet); s.result = r1;
+    let staked = s.bet, result = r1;
+    if (s.cards2) { const [w2, r2] = one(s.cards2, s.bet2); s.result2 = r2; win += w2; staked += s.bet2; result = `Hand 1 ${r1} · Hand 2 ${r2}`; }
+    give(s.key, win, true);
+    if (win > staked) track(s.key, 'bjwin');
     const c = online().find(o => o.key === s.key);
-    if (c) { send(c, { t: 'bj_res', win, bet: s.bet, result: s.result }); bigWin(c, 'Blackjack', win, s.bet); }
+    if (c) { send(c, { t: 'bj_res', win, bet: staked, result }); bigWin(c, 'Blackjack', win, staked); }
   }
   bj.phase = 'done'; bj.end = Date.now() + BJ_DONE;
   bjPush();
@@ -690,7 +717,7 @@ function bjTick(now) {
     bj.dealer = []; bj.phase = 'idle'; bj.turn = -1;
     bj.seats = bj.seats.map(s => {
       if (!s || s.gone || !online().some(o => o.id === s.id)) return null;
-      s.bet = 0; s.cards = []; s.result = ''; s.done = false; return s;
+      s.bet = 0; s.cards = []; s.result = ''; s.done = false; s.cards2 = null; s.bet2 = 0; s.result2 = ''; s.on = 0; return s;
     });
     bjPush();
   }
@@ -714,7 +741,9 @@ H.pk_drop = (c, m) => {
 };
 H.dice = (c, m) => {
   const target = num(m.target, 2, 98, 50) | 0;
+  if ((c.diceUntil || 0) > Date.now()) return send(c, { t: 'err', msg: 'Your dice are still rolling.' });
   if (!take(c, m.bet)) return;
+  c.diceUntil = Date.now() + 1600;
   const roll = Math.floor(Math.random() * 10000) / 100; // 0.00 - 99.99
   const won = roll < target, mult = Math.floor(99 / target * 100) / 100, win = won ? Math.floor(m.bet * mult) : 0;
   send(c, { t: 'dice_res', roll, target, won, win, mult });

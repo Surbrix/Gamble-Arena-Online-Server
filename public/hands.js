@@ -1,5 +1,5 @@
 // First-person hands (low-poly, suit sleeves), drawn in their own pass so they never clip into walls.
-// play(name): 'interact' | 'chip' | 'Wave' | 'ThumbsUp' | 'Laugh' | 'Cheer' | 'Dance' | 'Heart' | 'Clap'
+// play(name, opt): 'interact' | 'chip' ({ colors }: the chips in hand match the wager) | 'tap' (hit) | 'waveoff' (stand) | 'Wave' | 'ThumbsUp' | 'Laugh' | 'Cheer' | 'Dance' | 'Heart' | 'Clap'
 import * as THREE from 'three';
 
 const SKIN = 0xf1c27d;
@@ -12,6 +12,7 @@ const POSES = {           // finger curl [index, middle, ring, pinky], thumb [ya
   grab: { f: [0.95, 1.0, 1.05, 1.1], th: [0.9, -0.1] },
 };
 
+const smooth = u => u * u * (3 - 2 * u);
 function buildHand(right) {
   const mat = new THREE.MeshStandardMaterial({ color: SKIN, roughness: 0.7, side: THREE.DoubleSide });
   const sleeveMat = new THREE.MeshStandardMaterial({ color: 0x3a2450, roughness: 0.8, side: THREE.DoubleSide });
@@ -55,9 +56,15 @@ export function createHands(camera) {
   const BASE = { R: new THREE.Vector3(0.25, -0.24, -0.55), L: new THREE.Vector3(-0.25, -0.24, -0.55) };
   const tmp = { pos: new THREE.Vector3(), rot: new THREE.Euler() };
 
-  H.play = (name) => {
+  // the chip stack leaves the hand at CHIP_RELEASE of the 'chip' animation; world.js drops the table chips at the same moment
+  const CHIP_DUR = 0.75, CHIP_RELEASE = 0.44; // fraction of CHIP_DUR -> 0.33 s
+  H.play = (name, opt = {}) => {
+    if (name === 'chip' && opt.colors && opt.colors.length) {
+      const cs = R.chips.children.filter(m => m.geometry.type === 'CylinderGeometry');
+      cs.forEach((m, i) => { const c = opt.colors[opt.colors.length - 1 - (i % opt.colors.length)]; m.material.color.set(c); });
+    }
     H.anim = name; H.animT = 0;
-    H.animDur = { interact: 0.4, chip: 0.75, Wave: 1.4, ThumbsUp: 1.3, Laugh: 1.3, Cheer: 1.5, Dance: 2.4, Heart: 1.6, Clap: 1.5 }[name] || 1;
+    H.animDur = { interact: 0.4, chip: CHIP_DUR, tap: 0.55, waveoff: 0.7, Wave: 1.4, ThumbsUp: 1.3, Laugh: 1.3, Cheer: 1.5, Dance: 2.4, Heart: 1.6, Clap: 1.5 }[name] || 1;
   };
   // what each hand should be doing right now -> {x,y,z, rx,ry,rz, pose}
   function target(side, s, t, moving) {
@@ -71,10 +78,17 @@ export function createHands(camera) {
       case 'interact': if (right) { o.z -= 0.16 * Math.sin(u * Math.PI); o.y += 0.05 * Math.sin(u * Math.PI); o.x -= 0.06 * Math.sin(u * Math.PI); o.pose = 'point'; } break;
       case 'chip':
         if (right) {
-          o.chips = u < 0.62; o.pose = u < 0.62 ? 'grab' : 'open';
-          const reach = Math.sin(Math.min(1, u * 1.4) * Math.PI);
-          o.z -= 0.2 * reach; o.y -= 0.05 * reach; o.x -= 0.08 * reach; o.rx = 0.12 + 0.3 * reach;
+          // reach out and down to the betting circle, open the fingers at the far point, come back
+          o.chips = u < CHIP_RELEASE; o.pose = u < CHIP_RELEASE ? 'grab' : 'open';
+          const reach = u < CHIP_RELEASE ? smooth(u / CHIP_RELEASE) : smooth(Math.max(0, 1 - (u - CHIP_RELEASE) / (1 - CHIP_RELEASE)));
+          o.z -= 0.22 * reach; o.y -= 0.07 * reach; o.x -= 0.09 * reach; o.rx = 0.12 + 0.35 * reach;
         } break;
+      case 'tap': // hit: two taps of the index finger on the felt
+        if (right) { const r = Math.min(1, e / 0.12, (d - e) / 0.12), tap = Math.abs(Math.sin(u * Math.PI * 2)) * 0.035; o.z -= 0.14 * r; o.x -= 0.06 * r; o.y -= (0.05 + tap) * r; o.rx = 0.32 + 0.35 * r; o.pose = 'point'; }
+        break;
+      case 'waveoff': // stand: flat hand waved sideways over the cards
+        if (right) { o.z -= 0.12 * k; o.x -= 0.07 * k + Math.sin(e * 16) * 0.05 * k; o.y -= 0.02 * k; o.rx = 0.25 + 0.2 * k; o.rz = 0.3 * (1 - k); o.pose = 'open'; }
+        break;
       case 'Wave': if (right) { o.x = 0.2; o.y = -0.08 * k + b.y * (1 - k); o.z = -0.5; o.rx = Math.PI / 2 * k; o.rz = Math.sin(e * 12) * 0.45 * k; o.ry = 0; o.pose = 'open'; } break;
       case 'ThumbsUp': if (right) { o.x = 0.16; o.y = b.y + 0.12 * k; o.z = -0.45; o.rz = -1.35 * k; o.rx = 0.2; o.ry = 0; o.pose = 'thumb'; } break;
       case 'Cheer': { const p = Math.abs(Math.sin(e * 9)) * k; o.x = 0.22 * sx; o.y = b.y + (0.2 + 0.08 * p) * k; o.rx = Math.PI / 2 * k; o.ry = 0; o.rz = 0; o.pose = 'fist'; break; }

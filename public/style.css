@@ -375,3 +375,114 @@ body:has(#panel:not(.hidden)) #dock, body:has(#panel:not(.hidden)) #minimap, bod
 .rl-time { height: 6px; }
 .rl-foot b { font-size: 28px; }
 .rl-status { font-size: 17px; }
+/* ---------------- roulette panel on phones (RL-MOBILE-20261203)
+   Short landscape screens: the panel fills the screen, wheel + last result in a narrow left column, chips / board / total / feedback
+   on the right, all in view without scrolling. Portrait phones: betting first on a tall board, wheel and history below it. */
+@media (max-height: 500px) {
+  #panel[data-kind="roulette"] { left: 0; top: 0; transform: none; width: 100vw; max-height: 100vh; height: 100vh; border-radius: 0; }
+  #panel[data-kind="roulette"] .phead { padding: 4px 10px; }
+  #panel[data-kind="roulette"] .phead h2 { font-size: 16px; }
+  #panel[data-kind="roulette"] .phead small { display: none; }
+  #panel[data-kind="roulette"] #pclose { width: 34px; height: 34px; }
+  #panel[data-kind="roulette"] #pbody { padding: 6px 10px 8px; }
+  #panel[data-kind="roulette"] .rl { grid-template-columns: minmax(110px, 22vw) 1fr; gap: 10px; }
+  #panel[data-kind="roulette"] .rl-left { gap: 6px; }
+  #panel[data-kind="roulette"] .rl-wheel { width: min(22vw, 150px); height: min(22vw, 150px); }
+  #panel[data-kind="roulette"] .rl-last { padding: 4px; }
+  #panel[data-kind="roulette"] .rl-last b { font-size: 16px; }
+  #panel[data-kind="roulette"] .rl .hist span { width: 20px; height: 20px; font-size: 10px; }
+  #panel[data-kind="roulette"] .rl-status { padding: 5px 10px; font-size: 13px; margin-bottom: 6px; }
+  #panel[data-kind="roulette"] .rl-time { height: 4px; margin-top: 4px; }
+  #panel[data-kind="roulette"] .rl-lab { display: none; }
+  #panel[data-kind="roulette"] .chips { gap: 6px; }
+  #panel[data-kind="roulette"] .chips button { width: 36px; height: 36px; font-size: 11px; border-width: 2px; }
+  #panel[data-kind="roulette"] .chips button.on { transform: none; }
+  #panel[data-kind="roulette"] .rlboard { margin-top: 6px; padding: 4px; grid-template-columns: 30px repeat(12, 1fr) 30px; }
+  #panel[data-kind="roulette"] .rlboard div { padding: 7px 0; font-size: 13px; }
+  #panel[data-kind="roulette"] .rlboard .o { font-size: 10px; }
+  #panel[data-kind="roulette"] .rl-foot { margin-top: 6px; padding-top: 6px; }
+  #panel[data-kind="roulette"] .rl-foot b { font-size: 18px; }
+  #panel[data-kind="roulette"] .rl-foot button { padding: 6px 10px; font-size: 12px; }
+  /* total + clear on the left, the bet / result feedback beside them on the same row */
+  #panel[data-kind="roulette"] .rl-right { display: grid; grid-template-columns: auto 1fr; column-gap: 12px; }
+  #panel[data-kind="roulette"] .rl-right > * { grid-column: 1 / -1; }
+  #panel[data-kind="roulette"] .rl-right > .rl-foot { grid-column: 1; gap: 12px; }
+  #panel[data-kind="roulette"] .rl-right > .msg { grid-column: 2; align-self: center; font-size: 14px; min-height: 18px; margin: 6px 0 0; }
+}
+@media (max-width: 600px) and (orientation: portrait) {
+  #panel[data-kind="roulette"] { left: 0; top: 0; transform: none; width: 100vw; max-height: 100vh; height: 100vh; border-radius: 0; }
+  #panel[data-kind="roulette"] .phead { position: sticky; top: 0; z-index: 3; padding: 8px 12px; background: #2a1119; }
+  #panel[data-kind="roulette"] .phead h2 { font-size: 18px; }
+  #panel[data-kind="roulette"] .phead small { display: none; }
+  #panel[data-kind="roulette"] #pbody { padding: 8px 10px 14px; }
+  #panel[data-kind="roulette"] .rl { grid-template-columns: 1fr; gap: 12px; }
+  #panel[data-kind="roulette"] .rl-right { order: 1; }
+  #panel[data-kind="roulette"] .rl-left { order: 2; }
+  #panel[data-kind="roulette"] .rl-wheel { width: 180px; height: 180px; }
+  #panel[data-kind="roulette"] .rl-status { padding: 6px 10px; font-size: 14px; margin-bottom: 6px; }
+  #panel[data-kind="roulette"] .rl-lab { margin: 6px 0 4px; }
+  #panel[data-kind="roulette"] .chips { gap: 5px; flex-wrap: nowrap; justify-content: space-between; }
+  #panel[data-kind="roulette"] .chips button { width: 40px; height: 40px; font-size: 11px; border-width: 2px; }
+  #panel[data-kind="roulette"] .chips button.on { transform: none; }
+  #panel[data-kind="roulette"] .rlboard.vert { grid-template-columns: 1fr 1fr 1.3fr 1.3fr 1.3fr; padding: 5px; }
+  #panel[data-kind="roulette"] .rlboard.vert div { display: flex; align-items: center; justify-content: center; padding: 0; min-height: 30px; font-size: 14px; }
+  #panel[data-kind="roulette"] .rlboard.vert .o { font-size: 11px; }
+  #panel[data-kind="roulette"] .rl-foot { margin-top: 8px; padding-top: 8px; }
+  #panel[data-kind="roulette"] .rl-foot b { font-size: 22px; }
+  #panel[data-kind="roulette"] .rl .msg { font-size: 15px; }
+}
+
+/* ---------------- BJ-SEATED-HUD-20261203: seated blackjack bar (card rows, quick + custom wager) ---------------- */
+#tbar.bj { min-width: 460px; padding: 8px 14px 10px; }
+#tbar.bj .tb-status { min-height: 22px; margin: 2px 0 4px; font-size: 16px; }
+#tbar.bj .tb-status.turn { font-size: 19px; letter-spacing: .12em; animation: tbTurn 1.1s ease-in-out infinite; }
+@keyframes tbTurn { 50% { opacity: .55; } }
+.tb-hands { display: grid; gap: 4px; margin: 2px auto 6px; width: max-content; max-width: 100%; }
+.tb-row { display: grid; grid-template-columns: 58px 1fr 64px; align-items: center; gap: 8px; padding: 3px 8px; border-radius: 10px; background: rgba(0, 0, 0, .22); border: 1px solid transparent; }
+.tb-row.turn { border-color: var(--gold, #e8bd68); box-shadow: 0 0 12px rgba(232, 189, 104, .35); }
+.tb-who { text-align: left; font-size: 12px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; opacity: .8; }
+.tb-tot { text-align: right; font-weight: 900; font-size: 17px; color: var(--gold, #e8bd68); white-space: nowrap; }
+.tb-cards { display: flex; flex-wrap: wrap; gap: 3px; min-height: 40px; align-items: center; }
+.pc { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; width: 30px; height: 40px; border-radius: 5px; background: #f7f2e4; color: #1d1a22; box-shadow: 0 1px 3px rgba(0, 0, 0, .5); line-height: 1; font-family: Georgia, serif; }
+.pc b { font-size: 15px; font-weight: 800; }
+.pc i { font-style: normal; font-size: 15px; font-family: "Segoe UI Symbol", sans-serif; }
+.pc.red { color: #c4161c; }
+.pc.back { background: repeating-linear-gradient(45deg, #7a1d2c 0 4px, #5a1220 4px 8px); border: 2px solid #f7f2e4; }
+.tb-wager { display: grid; gap: 5px; justify-items: center; margin-bottom: 6px; }
+.tb-wager.hidden { display: none; }
+.tb-presets { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; }
+#tbar .tb-presets button { margin: 0; min-width: 52px; min-height: 36px; padding: 4px 10px; border-radius: 18px; font-weight: 800; background: var(--panel2, #2a1a2e); border: 1px solid var(--line2, rgba(227, 192, 106, .3)); }
+#tbar .tb-presets button.on { background: var(--gold, #e8bd68); color: #1d1a22; border-color: var(--gold, #e8bd68); }
+#tbar .tb-presets button:disabled { opacity: .35; cursor: not-allowed; }
+.tb-custom { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; font-size: 14px; pointer-events: auto; }
+.tb-custom input { width: 96px; min-height: 34px; padding: 4px 8px; font-size: 17px; font-weight: 800; text-align: right; color: var(--gold, #e8bd68); background: rgba(0, 0, 0, .35); border: 1px solid var(--line2, rgba(227, 192, 106, .4)); border-radius: 8px; }
+.tb-custom input:focus { outline: 2px solid var(--gold, #e8bd68); }
+.tb-ckey { font-size: 11px; opacity: .7; }
+.tb-werr { min-height: 0; font-size: 13px; color: #ff8a94; }
+.tb-werr:empty { display: none; }
+#tbar.bj .tb-acts button { min-height: 38px; }
+#tbar.bj .tb-acts button:disabled { opacity: .45; cursor: not-allowed; }
+@media (hover: none) { .tb-ckey, #tbar.bj kbd { display: none; } }
+/* phone landscape: short screen, keep the bar low and compact so the table stays visible */
+@media (max-height: 500px) {
+  #tbar.bj { bottom: 6px; min-width: 0; max-width: 96vw; padding: 4px 10px 6px; transform: translateX(-50%); }
+  #tbar.bj .tb-title { display: none; }
+  #tbar.bj .tb-status { font-size: 14px; min-height: 18px; margin: 0 0 2px; }
+  .tb-hands { grid-auto-flow: column; gap: 6px; margin-bottom: 4px; }
+  .tb-row { grid-template-columns: auto auto auto; gap: 5px; padding: 2px 6px; }
+  .tb-cards { min-height: 32px; flex-wrap: nowrap; }
+  .pc { width: 24px; height: 32px; } .pc b, .pc i { font-size: 12px; }
+  .tb-tot { font-size: 14px; }
+  .tb-wager { grid-auto-flow: column; align-items: center; gap: 8px; margin-bottom: 4px; }
+  .tb-presets { flex-wrap: nowrap; }
+  #tbar .tb-presets button { min-width: 42px; min-height: 34px; padding: 2px 6px; }
+}
+/* phone portrait: full-width bar */
+@media (max-width: 600px) and (orientation: portrait) {
+  #tbar.bj { left: 2vw; right: 2vw; bottom: 8px; min-width: 0; max-width: none; transform: none; padding: 6px 8px 8px; }
+  .tb-hands { width: 100%; }
+  .tb-row { grid-template-columns: 50px 1fr 58px; }
+  #tbar .tb-presets button { min-width: 48px; min-height: 40px; }
+  .tb-custom input { min-height: 40px; }
+  #tbar.bj .tb-acts button { min-height: 44px; padding: 6px 14px; }
+}

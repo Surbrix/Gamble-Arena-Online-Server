@@ -71,7 +71,7 @@ function emote(av, name) {
 }
 function removeAvatar(av) { scene.remove(av.root); }
 // staff
-for (const [color, name, spot] of [['#6d1118', 'Dealer', W.dealerSpot], ['#1f8a4c', 'Cashier', W.cashierSpot], ['#7a2bd6', 'Bartender', W.bartenderSpot]]) {
+for (const [color, name, spot] of [['#6d1118', 'Dealer', W.dealerSpot], ['#1f8a4c', 'Cashier', W.cashierSpot], ['#7a2bd6', 'Bartender', W.bartenderSpot], ['#6d1118', 'Roulette Dealer', W.rouletteDealerSpot]]) {
   const n = makeAvatar(color, name, 0, spot.x, spot.z, spot.ry); n.root.rotation.y = spot.ry + Math.PI; n.npc = true; npcs.push(n);
 }
 npcs[0].setLook({ head: 'tophat' }); npcs[2].setLook({ hand: 'drink' });
@@ -120,11 +120,18 @@ function sit(seat, pitch = -0.18) {
   me.seat = seat; me.x = seat.x; me.z = seat.z; me.y = seat.y - 0.5; me.vx = me.vz = me.vy = 0; me.ground = true;
   me.yaw = seat.ry; me.pitch = pitch; me.an = 4;
   snd.play('creak');
+  if (atBj()) freeMouse();
 }
 function stand(quiet) {
   if (!me.seat) return;
   if (tbar.kind() === 'bj' || tbar.kind() === 'slot') tbar.close(!!quiet);
-  const s = me.seat; me.seat = null; me.x = s.fx; me.z = s.fz; me.y = 0; me.an = 0;
+  const s = me.seat; me.seat = null; me.y = 0; me.an = 0;
+  const sx = Math.sin(s.ry), cx = Math.cos(s.ry); // chair faces -(sx, cx); sides are (cx, -sx)
+  const spots = [[s.fx, s.fz]];
+  for (const d of [0.85, 1.1]) spots.push([s.x + cx * d, s.z - sx * d], [s.x - cx * d, s.z + sx * d]);
+  spots.push([s.x + sx * 0.8, s.z + cx * 0.8], [s.x + sx * 1.2, s.z + cx * 1.2]);
+  const ok = spots.find(([x, z]) => !blocked(x, z, R)) || spots[0];
+  me.x = ok[0]; me.z = ok[1];
   collide(me);
 }
 
@@ -132,7 +139,7 @@ function movePlayer(dt) {
   const canMove = joined && !ui.isOpen() && !chatOpen;
   const f = canMove ? (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0) : 0;
   const s = canMove ? (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0) : 0;
-  if (me.seat) { if (f || s) stand(); else { me.an = 4; return; } }
+  if (me.seat) { me.vx = me.vz = 0; me.an = 4; return; } // seated: walking keys do nothing; only leaving the seat (Q) stands you up
   const run = keys.ShiftLeft || keys.ShiftRight;
   const sp = run ? 6.5 : 3.6;
   const sy = Math.sin(me.yaw), cy = Math.cos(me.yaw);
@@ -152,6 +159,7 @@ function movePlayer(dt) {
 // ------------------------------------------------------------------ input
 const EMOTE_KEYS = { Digit1: 'Wave', Digit2: 'ThumbsUp', Digit3: 'Laugh', Digit4: 'Cheer', Digit5: 'Dance', Digit6: 'Heart', Digit7: 'Clap' };
 function doEmote(name) {
+  if (name === 'Dance' && me.seat) { toast('Stand up (Q) to dance.'); return; }
   send({ t: 'emote', a: name }); hands.play(name);
   const i = Object.values(EMOTE_KEYS).indexOf(name), b = $('emotes').children[i];
   if (b) { b.classList.add('hit'); setTimeout(() => b.classList.remove('hit'), 250); }
@@ -171,8 +179,9 @@ addEventListener('keydown', e => {
   keys[e.code] = true;
   if (ui.isOpen() && !PANEL_KEYS[e.code]) return;
   if (PANEL_KEYS[e.code]) { openPanel(PANEL_KEYS[e.code]); return; }
-  if (e.code === 'Space') { e.preventDefault(); if (me.seat) stand(); else if (me.ground) { me.vy = 7.2; me.ground = false; } }
-  if (e.code === 'KeyE') tryInteract();
+  if (e.code === 'KeyQ' && me.seat && !tbar.active()) { stand(); return; } // leave a plain chair (game seats leave through the table bar's Q)
+  if (e.code === 'Space') { e.preventDefault(); if (me.seat) return; if (me.ground) { me.vy = 7.2; me.ground = false; } }
+  if (e.code === 'KeyE' && !e.repeat) tryInteract();
   if (e.code === 'KeyV') me.third = !me.third;
   if (e.code === 'KeyH') { opts.controls = !opts.controls; saveOptions(); }
   if (e.code === 'KeyM') { opts.chatOff = !opts.chatOff; saveOptions(); toast(opts.chatOff ? 'Player chat hidden (M)' : 'Player chat shown (M)'); }
@@ -186,18 +195,22 @@ function closeChat() { $('chatin').blur(); lock(); }
 $('chatin').addEventListener('focus', () => { chatOpen = true; for (const k in keys) keys[k] = false; updateResume(); });
 $('chatin').addEventListener('blur', () => { chatOpen = false; updateResume(); });
 
+// Seated at blackjack the mouse stays free so the bar's presets, amount box and Hit / Stand / Double can be clicked;
+// dragging on the 3D view still looks around. Pointer lock comes back when you leave the seat.
+const atBj = () => !!me.seat && W.bjSeats.includes(me.seat);
 function lock() {
-  if (lockFailed || !joined || ui.isOpen() || chatOpen) return;
+  if (lockFailed || !joined || ui.isOpen() || chatOpen || atBj()) return;
   try { const p = canvas.requestPointerLock(); if (p && p.catch) p.catch(() => { lockFailed = true; updateResume(); }); } catch { lockFailed = true; }
 }
 document.addEventListener('pointerlockchange', () => { locked = document.pointerLockElement === canvas; updateResume(); });
 document.addEventListener('pointerlockerror', () => { lockFailed = true; updateResume(); });
-function updateResume() { $('resume').classList.toggle('hidden', !joined || locked || lockFailed || ui.isOpen() || chatOpen); }
+function updateResume() { $('resume').classList.toggle('hidden', !joined || locked || lockFailed || ui.isOpen() || chatOpen || atBj()); }
 canvas.addEventListener('mousedown', () => { if (!joined || ui.isOpen()) return; snd.init(); if (!locked) { lock(); dragging = true; } });
+function freeMouse() { if (document.pointerLockElement) document.exitPointerLock(); updateResume(); }
 addEventListener('mouseup', () => dragging = false);
 addEventListener('mousemove', e => {
   if (!joined || ui.isOpen()) return;
-  if (!locked && !(lockFailed && dragging)) return;
+  if (!locked && !((lockFailed || atBj()) && dragging)) return;
   me.yaw -= e.movementX * 0.0022;
   me.pitch = Math.max(-1.45, Math.min(1.45, me.pitch - e.movementY * 0.0022));
 });
@@ -254,7 +267,7 @@ function findInteract() {
   if (best && best.kind !== 'chair' && best.kind !== 'atm') tut.next(1);
   const p = $('prompt');
   if (best && !ui.isOpen() && !tbar.active()) { p.innerHTML = `<kbd>E</kbd>${S.esc(best.label)}`; p.style.setProperty('--acc', S.GAME_COLORS[best.kind] || '#e8bd68'); p.classList.remove('hidden'); }
-  else if (me.seat && joined && !ui.isOpen() && !tbar.active()) { p.innerHTML = `<kbd>W</kbd>Stand up`; p.style.setProperty('--acc', '#e8bd68'); p.classList.remove('hidden'); }
+  else if (me.seat && joined && !ui.isOpen() && !tbar.active()) { p.innerHTML = `<kbd>Q</kbd>Leave seat`; p.style.setProperty('--acc', '#e8bd68'); p.classList.remove('hidden'); }
   else p.classList.add('hidden');
 }
 // ---- live labels over the games + minimap
@@ -293,12 +306,14 @@ function tryInteract() {
   if (!nearest) return;
   hands.play('interact');
   const it = nearest;
-  if (it.kind === 'chair') { sit(W.seats[it.idx]); return; }
+  const taken = seat => seat && [...avatars.values()].some(a => a.an === 4 && Math.hypot(a.tx - seat.x, a.tz - seat.z) < 0.45); // another player is already sitting there
+  if (it.kind === 'chair') { if (taken(W.seats[it.idx])) { toast('Someone is already sitting there.'); return; } sit(W.seats[it.idx]); return; }
   if (it.kind !== 'atm') tut.next(2);
   snd.init();
-  if (it.kind === 'slot') { sit(W.slots[it.idx].seat, 0.1); tbar.open('slot', it.idx); return; }
+  if (it.kind === 'slot') { if (taken(W.slots[it.idx].seat)) { toast('Someone is already playing this machine.'); return; } sit(W.slots[it.idx].seat, 0.1); tbar.open('slot', it.idx); return; }
   if (it.kind === 'dice') { tbar.open('dice'); return; }
   if (it.kind === 'bj') {
+    if (!state.bj) return; // table state not received yet
     const free = W.bjSeats.map((s, i) => [i, Math.hypot(s.x - me.x, s.z - me.z)]).filter(([i]) => !(state.bj.seats[i])).sort((a, b) => a[1] - b[1])[0];
     if (!free) { toast('The blackjack table is full.'); return; }
     tbar.open('bj'); send({ t: 'bj_sit', seat: free[0] }); return;
@@ -321,10 +336,31 @@ const ui = createUI({
   logout: () => { leaving = true; send({ t: 'logout', token: localStorage.getItem('ga_token') }); localStorage.removeItem('ga_token'); joined = false; setTimeout(() => location.reload(), 200); },
 });
 function banner(text, cls = 'info', sub = '') { const d = document.createElement('div'); d.className = cls; d.innerHTML = S.esc(text) + (sub ? '<small>' + S.esc(sub) + '</small>' : ''); document.getElementById("banner").replaceChildren(d); setTimeout(() => d.remove(), 2700); }
-const tbar = createTableBar({ banner, state, send, snd, myId: () => me.id, now: () => performance.now(), stand: () => stand(), nearDice: () => W.dice.some(t => Math.hypot(t.x - me.x, t.z - me.z) < 3.4) });
+const tbar = createTableBar({
+  banner, state, send, snd, myId: () => me.id, now: () => performance.now(),
+  stand: () => { const wasBj = atBj(); stand(); if (wasBj) lock(); }, nearDice: () => W.dice.some(t => Math.hypot(t.x - me.x, t.z - me.z) < 3.4),
+  bjCardsLanded: W.bjCardsLanded, bjSettling: () => !!bjHeld, blocked: () => ui.isOpen() || chatOpen,
+  bjHand: W.bjHand, coins: () => me.coins,
+});
 const spot = (kind, idx) => W.interact.find(i => i.kind === kind && (idx == null || i.idx === idx));
 const WHEEL_POS = spot('roulette'), BJ_POS = spot('bj'), CRASH_POS = { x: 0, z: -21 }, PRIZE_POS = spot('wheel');
 W.onWheelTick = () => snd.play('reelTick', PRIZE_POS);
+let rouletteResult = null, rouletteResultTimer;
+function releaseRouletteResult() {
+  if (!rouletteResult) return;
+  const m = rouletteResult;
+  rouletteResult = null;
+  clearTimeout(rouletteResultTimer);
+  banner(m.win ? 'YOU WON +' + m.win.toLocaleString() : 'YOU LOST ' + m.bet.toLocaleString(), m.win ? 'win' : 'lose', 'Roulette: ' + m.n);
+  snd.play(m.win ? 'win' : 'lose', null, m.win ? winLevel(m.win, m.bet) : 1);
+  ui.onMsg(m);
+}
+W.onRoulette = (name, pos, arg) => {
+  if (name === 'settled') releaseRouletteResult();
+  else if (name === 'mark' || name === 'sweep' || name === 'pay') {
+    npcs[3].act(name === 'mark' ? 'deal' : name, (pos.x - W.rouletteDealerSpot.x) / 1.2);
+  } else snd.play(name, pos, arg);
+};
 
 function toast(text, big) {
   const d = document.createElement('div'); d.textContent = text; if (big) d.className = 'big';
@@ -338,11 +374,19 @@ function chatLine(name, color, text) {
   while ($('chatlog').children.length > 8) $('chatlog').firstChild.remove();
   setTimeout(() => { d.style.transition = 'opacity 1.5s'; d.style.opacity = 0; }, 20000);
 }
-function setCoins(c) {
-  const up = c > me.coins;
-  if (c !== me.coins && joined) tut.next(3);
-  me.coins = c; $('coinval').textContent = c.toLocaleString();
+let heldBjPayout = 0;
+let displayedCoins = 0;
+function renderCoins() {
+  const coins = Math.max(0, me.coins - heldBjPayout);
+  const up = coins > displayedCoins;
+  displayedCoins = coins;
+  $('coinval').textContent = coins.toLocaleString();
   if (up) { const el = $('coins'); el.classList.remove('bump'); void el.offsetWidth; el.classList.add('bump'); }
+}
+function setCoins(c) {
+  if (c !== me.coins && joined) tut.next(3);
+  me.coins = c;
+  renderCoins();
 }
 function renderHud() {
   $('pname').textContent = me.name;
@@ -356,7 +400,7 @@ function renderHud() {
 function addRemote(p) {
   if (avatars.has(p.id)) return;
   const av = makeAvatar(p.color, p.name, p.lvl, p.x, p.z, p.ry, p.eq);
-  av.id = p.id;
+  av.id = p.id; av.an = p.an || 0; av.ty = p.y || 0; av.root.position.y = av.ty;
   avatars.set(p.id, av);
 }
 function setRl(m, now) {
@@ -365,13 +409,18 @@ function setRl(m, now) {
   const rl = W.roulette;
   if (m.phase === 'spin' && (!prev || prev.phase !== 'spin' || rl.phase !== 'spin')) {
     rl.spinAt = now - (8000 - m.left);
+    rl.dropped = rl.landed = false;
     if (prev && m.left > 6000) snd.play('ballRoll', WHEEL_POS, 7.6 - (8000 - m.left) / 1000);
   }
-  if (prev && m.bets.length > prev.bets.length) { snd.play('chip', WHEEL_POS); if (m.bets.filter(b => b[0] === me.id).length > prev.bets.filter(b => b[0] === me.id).length) hands.play('chip'); }
+  if (prev && m.phase === 'bet') {
+    const wager = snapshot => snapshot.bets.reduce((sum, b) => sum + (b[0] === me.id ? b[4] : 0), 0);
+    if (wager(m) > wager(prev)) hands.play('chip');
+  }
   rl.phase = m.phase; rl.result = m.result;
   if (m.phase === 'show') rl.last = m.result;
   else if (m.phase === 'bet' && rl.last == null && m.history && m.history.length) rl.last = m.history[0];
-  W.rlChips(m.bets);
+  W.rlChips(m, now, prev, me.id);
+  if (m.phase === 'bet') releaseRouletteResult();
 }
 function setCr(m, now) {
   const prev = state.cr;
@@ -380,22 +429,52 @@ function setCr(m, now) {
   if (m.phase !== 'run') snd.crashHum(false);
   if (prev && prev.bets && m.bets.some(b => b[0] === me.id) && !prev.bets.some(b => b[0] === me.id)) hands.play('chip');
 }
-const cardCount = st => (st.dealer || []).length + (st.seats || []).reduce((s, x) => s + (x ? x.cards.length : 0), 0);
+// Blackjack (BJ-REALISM-20261203): world.js animates the table from each snapshot and reports back through W.onBj, so every sound
+// plays when its card or chip touches the felt and gestures line up with what moves. Your own result (bj_res) is held back until the
+// dealer reaches your seat on the table, then the banner, sound and table bar message appear together.
+const seatAvatar = si => { const s = state.bj && state.bj.seats[si]; return s ? (s.id === me.id ? me.av : avatars.get(s.id)) : null; };
+let bjHeld = null; // { m, timer } a bj_res waiting for the table to settle that seat
+function bjResult(m) {
+  heldBjPayout = 0;
+  renderCoins();
+  snd.play(m.win > m.bet ? 'win' : m.win ? 'chip' : 'lose', null, m.result === 'Blackjack!' ? 2 : 1);
+  if (m.win > m.bet) npcs[0].playEmote('Clap');
+  ui.onMsg(m); tbar.onMsg(m);
+}
+function releaseBj() { if (!bjHeld) return; const h = bjHeld; bjHeld = null; clearTimeout(h.timer); bjResult(h.m); }
+W.onBj = (type, d) => {
+  if (type === 'sfx') snd.play(d.name, d.pos, d.arg);
+  else if (type === 'dealer') npcs[0].act(d.act, (d.x - W.dealerSpot.x) / 1.2);
+  else if (type === 'gesture') {
+    if (state.bj && state.bj.seats[d.si] && state.bj.seats[d.si].id === me.id) { hands.play('chip', { colors: d.colors }); if (me.av) me.av.act('bet'); }
+    else { const av = seatAvatar(d.si); if (av) av.act('bet'); }
+  } else if (type === 'settled') {
+    const mine = state.bj ? state.bj.seats.findIndex(s => s && s.id === me.id) : -1;
+    if (d.si === mine) releaseBj();
+  }
+};
 function setBj(m, now) {
   const prev = state.bj;
-  const mine = m.seats.findIndex(s => s && s.id === me.id);
-  state.bj = { ...m, endAt: now + m.left }; W.bjShow(m, mine);
-  const unusedMine = m.seats.findIndex(s => s && s.id === me.id), was = prev ? prev.seats.findIndex(s => s && s.id === me.id) : -1;
-  if (mine >= 0 && was < 0) sit(W.bjSeats[mine]);
+  const mineOf = st => st.seats.findIndex(s => s && s.id === me.id && !s.left); // a seat you walked away from mid-hand is not yours any more
+  const mine = mineOf(m), was = prev ? mineOf(prev) : -1;
+  state.bj = { ...m, endAt: now + m.left };
+  W.bjShow(m, mine, !prev); // no previous snapshot (first join, reconnect) = place the table as it is, without replaying it
+  if (mine >= 0 && was < 0) sit(W.bjSeats[mine], -0.38); // look down at your own betting circle and cards
   if (mine < 0 && was >= 0 && me.seat === W.bjSeats[was]) stand(true);
-  W.bjBets(m);
-  if (prev) {
-    const added = cardCount(m) - cardCount(prev);
-    for (let i = 0; i < Math.min(added, 8); i++) setTimeout(() => snd.play('card', BJ_POS), 60 + i * 230);
-    if (m.dealer.length === prev.dealer.length && m.dealer[1] !== prev.dealer[1] && prev.dealer[1] === '??') snd.play('card', BJ_POS);
-    if (m.seats.some((s, i) => s && s.bet && !(prev.seats[i] && prev.seats[i].bet))) snd.play('chip', BJ_POS);
-    if (mine >= 0 && m.seats[mine].bet && !(prev.seats[mine] && prev.seats[mine].bet)) hands.play('chip');
+  if (!prev && mine < 0 && W.bjSeats.includes(me.seat)) stand(true); // reconnected: the server gave the old seat up (or marked it left)
+  if (!prev) return;
+  // the acting player's hand: a new card on their turn = they tapped for a hit; their turn ending without a card = they waved off
+  if (prev.phase === 'play' && prev.turn >= 0) {
+    const si = prev.turn, a = prev.seats[si], b = m.seats[si];
+    if (a && b && a.id === b.id && !b.left) {
+      // count both hands of a split; the split itself (a second hand appearing) is not a hit or a wave-off
+      const n = x => x.cards.length + (x.cards2 ? x.cards2.length : 0), sameBets = b.bet === a.bet && (b.bet2 || 0) === (a.bet2 || 0);
+      const hit = n(b) > n(a) && sameBets, stood = !hit && sameBets && (m.turn !== si || m.phase !== 'play' || (b.hand || 0) !== (a.hand || 0));
+      const act = hit ? 'tap' : stood ? 'waveoff' : null;
+      if (act) { if (b.id === me.id) { hands.play(act); if (me.av) me.av.act(act); } else { const av = avatars.get(b.id); if (av) av.act(act); } }
+    }
   }
+  if (m.phase === 'idle' || mine < 0) releaseBj();
 }
 const winLevel = (win, bet) => win >= bet * 20 ? 3 : win >= bet * 4 ? 2 : 1;
 
@@ -403,6 +482,11 @@ function handle(m) {
   const now = performance.now();
   switch (m.t) {
     case 'welcome':
+      clearTimeout(rouletteResultTimer);
+      rouletteResult = null;
+      if (bjHeld) clearTimeout(bjHeld.timer);
+      bjHeld = null;
+      heldBjPayout = 0;
       for (const av of avatars.values()) removeAvatar(av);
       avatars.clear();
       me.id = m.id; me.name = m.name; me.color = m.color || me.color; setCoins(m.coins); joined = true; snd.play('chime');
@@ -410,6 +494,7 @@ function handle(m) {
       for (const p of m.players) addRemote(p);
       state.rl = null; state.bj = null;
       setRl(m.rl, now); setBj(m.bj, now); setCr(m.cr, now); W.drawLeaderboard(m.lb);
+      if (tbar.kind() === 'bj' && !m.bj.seats.some(s => s && s.id === me.id && !s.left)) { tbar.close(true); if (W.bjSeats.includes(me.seat)) stand(true); } // reconnected while asking for a seat
       $('start').classList.add('hidden'); $('hud').classList.remove('hidden');
       if (!me.av) { me.av = makeAvatar(me.color, null, 0, me.x, me.z); me.av.root.visible = false; }
       hands.setSleeve(0x3a2450);
@@ -437,7 +522,12 @@ function handle(m) {
     case 'pp':
       for (const [id, x, y, z, ry, an] of m.p) { const av = avatars.get(id); if (av) { av.tx = x; av.ty = y; av.tz = z; av.try = ry; av.an = an; } }
       break;
-    case 'coins': setCoins(m.coins); break;
+    case 'coins':
+      if (m.bjPayout > 0 && tbar.kind() === 'bj' && state.bj?.seats.some(s => s?.id === me.id)) {
+        heldBjPayout += m.bjPayout;
+      }
+      setCoins(m.coins);
+      break;
     case 'chat': if (opts.chatOff || isMuted(m.name)) break; chatLine(m.name, m.color, m.text); snd.play('pop'); break;
     case 'toast': toast(m.text, m.big); snd.play(m.big ? 'fanfare' : 'ding'); break;
     case 'err': if (!ui.isOpen()) toast(m.msg); snd.play('err'); break;
@@ -467,8 +557,15 @@ function handle(m) {
     }
     case 'dice': { const av = avatars.get(m.id); if (av) { W.diceThrow(av.tx, av.tz, m.roll); snd.play('dice', { x: av.tx, z: av.tz }); } break; }
     case 'dice_res': W.diceThrow(me.x, me.z, m.roll); hands.play('interact'); snd.play('dice'); setTimeout(() => snd.play(m.won ? 'win' : 'lose', null, m.mult >= 5 ? 2 : 1), 850); break;
-    case 'rl_res': setTimeout(() => banner(m.win ? 'YOU WON +' + m.win.toLocaleString() : 'YOU LOST ' + m.bet.toLocaleString(), m.win ? 'win' : 'lose', 'Roulette: ' + m.n), 200); setTimeout(() => snd.play(m.win ? 'win' : 'lose', null, m.win ? winLevel(m.win, m.bet) : 1), 200); break;
-    case 'bj_res': snd.play(m.win > m.bet ? 'win' : m.win ? 'chip' : 'lose', null, m.result === 'Blackjack!' ? 2 : 1); if (m.win > m.bet) npcs[0].playEmote('Clap'); break;
+    case 'rl_res':
+      releaseRouletteResult();
+      rouletteResult = m;
+      rouletteResultTimer = setTimeout(releaseRouletteResult, 3500);
+      return;
+    case 'bj_res': // shown when the dealer settles this seat on the table (W.onBj 'settled'); the timer is a safety net
+      releaseBj();
+      if (tbar.kind() !== 'bj' || !state.bj?.seats.some(s => s?.id === me.id)) { bjResult(m); return; }
+      bjHeld = { m, timer: setTimeout(releaseBj, 9000) }; return;
     case 'cr_res': banner(m.win ? 'CASHED OUT +' + m.win.toLocaleString() : 'CRASHED', m.win ? 'win' : 'lose', m.mult.toFixed(2) + 'x'); if (m.win) snd.play('cashout'); break;
     case 'rl': setRl(m, now); break;
     case 'bj': setBj(m, now); break;
@@ -548,7 +645,7 @@ function frame(now) {
   if (joined) movePlayer(dt);
 
   posT += dt;
-  if (joined && posT > 0.066) { posT = 0; send({ t: 'pos', x: me.x, y: me.y, z: me.z, ry: me.yaw, an: me.an }); }
+  if (joined && posT > 0.066) { posT = 0; send({ t: 'pos', x: me.x, y: me.y, z: me.z, ry: me.seat ? me.seat.ry : me.yaw, an: me.an }); }
 
   // other players
   const k = 1 - Math.exp(-12 * dt);
@@ -559,7 +656,7 @@ function frame(now) {
     av.ry = angLerp(av.ry, av.try, k);
     av.root.rotation.y = av.ry + Math.PI;
   }
-  if (me.av) { me.av.root.position.set(me.x, me.y, me.z); me.av.root.rotation.y = me.yaw + Math.PI; me.av.an = me.an; me.av.root.visible = me.third; }
+  if (me.av) { me.av.root.position.set(me.x, me.y, me.z); me.av.root.rotation.y = (me.seat ? me.seat.ry : me.yaw) + Math.PI; me.av.an = me.an; me.av.root.visible = me.third; }
   for (const av of [...avatars.values(), ...npcs, ...(me.av ? [me.av] : [])]) {
     av.state = av.an || 0; av.update(dt);
     if (av.bubble && now > av.bubbleUntil) { av.root.remove(av.bubble); av.bubble = null; }

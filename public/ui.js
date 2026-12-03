@@ -32,6 +32,8 @@ export function createUI(app) {
     if (!make) return;
     cur = make(idx) || {};
     cur.kind = kind; cur.idx = idx;
+    panel.dataset.kind = kind; // lets style.css give a panel its own small-screen layout (roulette)
+    panel.scrollTop = 0;
     panel.classList.remove('hidden');
   }
   function close(silent) {
@@ -39,6 +41,7 @@ export function createUI(app) {
     if (cur.close) cur.close();
     cur = null;
     panel.classList.add('hidden');
+    delete panel.dataset.kind;
     if (!silent) app.onClose();
   }
   $('pclose').onclick = () => close();
@@ -95,12 +98,21 @@ export function createUI(app) {
       const chipCols = ['#8d8d96', '#315cb3', '#b23c4d', '#25835e', '#7347c3', '#aa823c', '#1b1b1f'];
       chipVals.forEach((v, i) => { const b = h(`<button style="background:${chipCols[i]}">${v >= 1000 ? v / 1000 + 'k' : v}</button>`); if (v === chip) b.classList.add('on'); b.onclick = () => { chip = v; chips.querySelectorAll('button').forEach(x => x.classList.remove('on')); b.classList.add('on'); }; chips.append(b); });
       const board = h(`<div class="rlboard"></div>`);
-      const cell = (k, text, cls, col, row, span = 1, rspan = 1) => { const d = h(`<div class="${cls}" data-k="${k}" style="grid-column:${col} / span ${span};grid-row:${row} / span ${rspan}">${text}</div>`); board.append(d); };
-      cell('n0', '0', 'g', 1, 1, 1, 3);
-      for (let c = 0; c < 12; c++) for (let r = 0; r < 3; r++) { const n = c * 3 + (3 - r); cell('n' + n, n, S.RED.has(n) ? 'r' : 'b', c + 2, r + 1); }
-      ['c3', 'c2', 'c1'].forEach((k, r) => cell(k, '2:1', 'o', 14, r + 1));
-      ['d1', 'd2', 'd3'].forEach((k, i) => cell(k, ['1st 12', '2nd 12', '3rd 12'][i], 'o', 2 + i * 4, 4, 4));
-      [['low', '1-18'], ['even', 'EVEN'], ['red', 'RED'], ['black', 'BLACK'], ['odd', 'ODD'], ['high', '19-36']].forEach(([k, t], i) => cell(k, t, k === 'red' ? 'r' : k === 'black' ? 'b' : 'o', 2 + i * 2, 5, 2));
+      // Each cell knows two grid spots: hz = the usual wide board, vt = a tall board (like a real table seen from its end) used on
+      // portrait phones, where 14 columns would be too narrow to tap. Same bet keys either way.
+      const cells = [];
+      const cell = (k, text, cls, hz, vt) => { const d = h(`<div class="${cls}" data-k="${k}">${text}</div>`); d._hz = hz; d._vt = vt; board.append(d); cells.push(d); };
+      cell('n0', '0', 'g', [1, 1, 1, 3], [3, 1, 3, 1]);
+      for (let c = 0; c < 12; c++) for (let r = 0; r < 3; r++) { const n = c * 3 + (3 - r); cell('n' + n, n, S.RED.has(n) ? 'r' : 'b', [c + 2, r + 1, 1, 1], [3 + (n - 1) % 3, 2 + Math.floor((n - 1) / 3), 1, 1]); }
+      ['c3', 'c2', 'c1'].forEach((k, r) => cell(k, '2:1', 'o', [14, r + 1, 1, 1], [5 - r, 14, 1, 1]));
+      ['d1', 'd2', 'd3'].forEach((k, i) => cell(k, ['1st 12', '2nd 12', '3rd 12'][i], 'o', [2 + i * 4, 4, 4, 1], [2, 2 + i * 4, 1, 4]));
+      [['low', '1-18'], ['even', 'EVEN'], ['red', 'RED'], ['black', 'BLACK'], ['odd', 'ODD'], ['high', '19-36']].forEach(([k, t], i) => cell(k, t, k === 'red' ? 'r' : k === 'black' ? 'b' : 'o', [2 + i * 2, 5, 2, 1], [1, 2 + i * 2, 1, 2]));
+      const tall = matchMedia('(max-width: 600px) and (orientation: portrait)');
+      const layout = () => {
+        board.classList.toggle('vert', tall.matches);
+        for (const d of cells) { const [c, r, cs, rs] = tall.matches ? d._vt : d._hz; d.style.gridColumn = `${c} / span ${cs}`; d.style.gridRow = `${r} / span ${rs}`; }
+      };
+      layout(); tall.addEventListener('change', layout);
       board.onclick = e => { const k = e.target.dataset && e.target.dataset.k; if (k) { app.snd.play('chip'); app.send({ t: 'rl_bet', k, amt: chip }); } };
       const foot = h(`<div class="rl-foot"><div><small>TOTAL BET</small><b id="rlmine">0</b></div><button id="rlclear">Clear my bets</button></div>`);
       const res = h(`<div class="msg"></div>`), others = h(`<div class="muted"></div>`);
@@ -168,6 +180,7 @@ export function createUI(app) {
       }
       let lastPhase = null;
       return {
+        close() { tall.removeEventListener('change', layout); },
         onMsg(m) {
           if (m.t === 'rl') { render(); if (m.phase === 'bet') say(res, ''); }
           if (m.t === 'rl_res') say(res, m.win ? `${m.n} ${colorName(m.n)}! You won ${m.win.toLocaleString()} coins` : `${m.n} ${colorName(m.n)}. You lost ${m.bet.toLocaleString()}`, m.win ? 'win' : 'lose');

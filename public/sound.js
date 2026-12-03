@@ -38,9 +38,11 @@ export function createSound() {
   function toggleMute() { muted = !muted; localStorage.setItem('ga_muted', muted ? '1' : '0'); applyVol(); return muted; }
 
   // ---------------------------------------------------------------- building blocks
-  function out(pan, dest) {
+  // muf = low-pass cutoff (Hz) for a far-away or behind-you sound; 0 = unfiltered
+  function out(pan, dest, muf) {
     let node = dest || sfxG;
     if (pan) { const p = ac.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, pan)); p.connect(node); node = p; }
+    if (muf) { const m = ac.createBiquadFilter(); m.type = 'lowpass'; m.frequency.value = muf; m.Q.value = 0.5; m.connect(node); node = m; }
     return node;
   }
   function env(g, t, vol, a, dur) {
@@ -48,7 +50,7 @@ export function createSound() {
     g.gain.linearRampToValueAtTime(vol, t + a);
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
   }
-  function tone({ f = 440, f2, dur = 0.2, type = 'sine', vol = 0.3, at = 0, a = 0.005, pan = 0, dest, lp, k = 1 } = {}) {
+  function tone({ f = 440, f2, dur = 0.2, type = 'sine', vol = 0.3, at = 0, a = 0.005, pan = 0, dest, lp, k = 1, muf = 0 } = {}) {
     if (!ac || vol * k < 0.002) return;
     const t = ac.currentTime + at, o = ac.createOscillator(), g = ac.createGain();
     o.type = type; o.frequency.setValueAtTime(f, t);
@@ -56,29 +58,34 @@ export function createSound() {
     env(g, t, vol * k, a, dur);
     let n = o;
     if (lp) { const fl = ac.createBiquadFilter(); fl.frequency.value = lp; o.connect(fl); n = fl; }
-    n.connect(g); g.connect(out(pan, dest));
+    n.connect(g); g.connect(out(pan, dest, muf));
     o.start(t); o.stop(t + dur + 0.05);
   }
-  function noise({ dur = 0.1, vol = 0.3, at = 0, type = 'bandpass', f = 2000, f2, q = 1, pan = 0, dest, a = 0.002, k = 1, buf } = {}) {
+  function noise({ dur = 0.1, vol = 0.3, at = 0, type = 'bandpass', f = 2000, f2, q = 1, pan = 0, dest, a = 0.002, k = 1, buf, muf = 0 } = {}) {
     if (!ac || vol * k < 0.002) return;
     const t = ac.currentTime + at, s = ac.createBufferSource(), fl = ac.createBiquadFilter(), g = ac.createGain();
     s.buffer = buf || noiseBuf; s.loop = true;
     fl.type = type; fl.frequency.setValueAtTime(f, t); if (f2) fl.frequency.exponentialRampToValueAtTime(f2, t + dur); fl.Q.value = q;
     env(g, t, vol * k, a, dur);
-    s.connect(fl); fl.connect(g); g.connect(out(pan, dest));
+    s.connect(fl); fl.connect(g); g.connect(out(pan, dest, muf));
     s.start(t, Math.random()); s.stop(t + dur + 0.05);
   }
   const mtof = m => 440 * Math.pow(2, (m - 69) / 12);
 
-  // where a sound is relative to the listener -> { k: loudness 0..1, pan }
+  // where a sound is relative to the listener -> { k: loudness 0..1, pan, muf: low-pass cutoff }
+  // Close sounds (a card landing in front of your seat) stay bright and centred; far ones lose their top end like they do across a
+  // real room, and sounds behind you are a little duller, which helps tell front from back on headphones.
   function where(pos) {
-    if (!pos) return { k: 1, pan: 0 };
+    if (!pos) return { k: 1, pan: 0, muf: 0 };
     const dx = pos.x - L.x, dz = pos.z - L.z, d = Math.hypot(dx, dz);
-    if (d > 32) return { k: 0, pan: 0 };
+    if (d > 32) return { k: 0, pan: 0, muf: 0 };
     const k = Math.min(1, 2.5 / (1 + d * 0.6)) * Math.max(0, 1 - d / 32) + (d < 2.5 ? 0.15 : 0);
     const rx = Math.cos(L.yaw), rz = -Math.sin(L.yaw); // listener's right
-    const pan = d > 0.3 ? (dx * rx + dz * rz) / d * 0.75 : 0;
-    return { k: Math.min(1, k), pan };
+    const fx = -Math.sin(L.yaw), fz = -Math.cos(L.yaw); // listener's forward
+    const side = d > 0.05 ? (dx * rx + dz * rz) / d : 0, front = d > 0.05 ? (dx * fx + dz * fz) / d : 1;
+    const pan = side * 0.75 * Math.min(1, d / 1.2); // within about a metre a source is "in front of you", not hard left/right
+    const cut = 18000 / (1 + d * 0.12) * (front < 0 ? 1 + front * 0.55 : 1);
+    return { k: Math.min(1, k), pan, muf: cut < 15000 ? Math.max(900, cut) : 0 };
   }
 
   // ---------------------------------------------------------------- effects
@@ -88,13 +95,33 @@ export function createSound() {
     lever: (w) => { for (let i = 0; i < 7; i++) noise({ ...w, at: i * 0.028, f: 1400 + i * 120, q: 4, dur: 0.02, vol: 0.14 }); tone({ ...w, at: 0.22, f: 140, f2: 70, dur: 0.18, type: 'triangle', vol: 0.3 }); },
     reelTick: (w) => noise({ ...w, f: 2600, q: 4, dur: 0.015, vol: 0.07 }),
     reelStop: (w) => { tone({ ...w, f: 190, f2: 85, dur: 0.13, type: 'triangle', vol: 0.3 }); noise({ ...w, f: 900, dur: 0.05, vol: 0.18 }); },
+    // blackjack table: each fires when the thing touches the felt (world.js schedules them from the animation)
+    cardSlide: (w) => { noise({ ...w, f: 3400, f2: 1500, q: 1.4, dur: 0.1, vol: 0.13 }); noise({ ...w, at: 0.09, type: 'lowpass', f: 700, q: 0.7, dur: 0.045, vol: 0.2 }); noise({ ...w, at: 0.095, f: 2400, q: 2, dur: 0.02, vol: 0.05 }); },
+    cardFlip: (w) => { noise({ ...w, type: 'highpass', f: 2600, dur: 0.035, vol: 0.12 }); noise({ ...w, at: 0.03, f: 1800, q: 1.2, dur: 0.05, vol: 0.1 }); noise({ ...w, at: 0.2, type: 'lowpass', f: 650, dur: 0.04, vol: 0.16 }); },
+    cardSweep: (w) => { noise({ ...w, f: 1600, f2: 2600, q: 0.8, dur: 0.45, a: 0.06, vol: 0.09 }); noise({ ...w, at: 0.42, type: 'lowpass', f: 600, dur: 0.05, vol: 0.12 }); },
+    chipDrop: (w, n = 3) => {
+      const c = Math.max(2, Math.min(6, n | 0));
+      noise({ ...w, type: 'lowpass', f: 320, q: 0.7, dur: 0.05, vol: 0.18 });              // the stack meeting the felt
+      for (let i = 0; i < c; i++) { const at = i * (0.016 + Math.random() * 0.012); noise({ ...w, at, f: 3300 + Math.random() * 1600, q: 7, dur: 0.022, vol: 0.2 * (1 - i / (c + 2)) }); tone({ ...w, at, f: 2500 + Math.random() * 900, dur: 0.035, vol: 0.025 }); }
+    },
+    chipPay: (w, n = 3) => { const c = Math.max(2, Math.min(7, n | 0)); for (let i = 0; i < c; i++) { const at = i * 0.045; noise({ ...w, at, f: 3600 + Math.random() * 1200, q: 7, dur: 0.02, vol: 0.18 }); tone({ ...w, at, f: 2700 + i * 60, dur: 0.03, vol: 0.025 }); } },
+    chipSweep: (w, v = 1) => { noise({ ...w, f: 1900, f2: 1200, q: 1.1, dur: 0.32, a: 0.04, vol: 0.08 * v }); for (let i = 0; i < 4; i++) noise({ ...w, at: 0.05 + i * 0.06 + Math.random() * 0.03, f: 3800, q: 6, dur: 0.02, vol: 0.12 * v }); },
+    knock: (w) => { for (const at of [0, 0.13]) { noise({ ...w, at, type: 'lowpass', f: 260, q: 0.8, dur: 0.06, vol: 0.3 }); tone({ ...w, at, f: 140, f2: 90, dur: 0.07, type: 'triangle', vol: 0.12 }); } },
     card: (w) => { noise({ ...w, f: 3200, f2: 1300, q: 1.5, dur: 0.09, vol: 0.22 }); noise({ ...w, at: 0.08, type: 'lowpass', f: 900, dur: 0.035, vol: 0.2 }); },
     peg: (w, i = 0) => tone({ ...w, f: 1100 + Math.random() * 500 - i * 25, dur: 0.07, vol: 0.07 }),
     pegLand: (w) => { tone({ ...w, f: 520, dur: 0.12, type: 'triangle', vol: 0.15 }); noise({ ...w, type: 'lowpass', f: 600, dur: 0.06, vol: 0.15 }); },
     dice: (w) => { for (let i = 0; i < 7; i++) { const at = i * 0.07 + Math.random() * 0.05; noise({ ...w, at, f: 2800 + Math.random() * 1500, q: 5, dur: 0.02, vol: 0.25 * (1 - i / 9) }); tone({ ...w, at, f: 700 + Math.random() * 400, dur: 0.03, vol: 0.05 }); } },
     ballRoll: (w, dur = 7.6) => {
       noise({ ...w, f: 2800, f2: 700, q: 6, dur, a: 0.4, vol: 0.12 });
-      for (let i = 0; i < 9; i++) noise({ ...w, at: dur * 0.68 + i * (0.06 + i * 0.035), f: 4200, q: 6, dur: 0.018, vol: 0.28 * (1 - i / 10) });
+    },
+    ballDrop: w => {
+      for (const [i, at] of [0, 0.14, 0.35, 0.62].entries()) {
+        noise({ ...w, at, f: 4100 - i * 300, q: 6, dur: 0.027, vol: 0.24 - i * 0.035 });
+      }
+    },
+    ballLand: w => {
+      noise({ ...w, f: 4400, q: 7, dur: 0.035, vol: 0.27 });
+      tone({ ...w, f: 1750, f2: 1250, dur: 0.07, vol: 0.07 });
     },
     win: (w, level = 1) => {
       const notes = level >= 3 ? [72, 76, 79, 84, 79, 84, 88, 91] : level === 2 ? [72, 76, 79, 84, 88] : [76, 79, 84];

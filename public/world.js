@@ -81,7 +81,7 @@ export function buildWorld(scene) {
     W.seats.push(seat);
     // stand-up spot: in front of the chair
     seat.fx = x - Math.sin(ry) * 0.75; seat.fz = z - Math.cos(ry) * 0.75;
-    if (sittable) W.interact.push({ x: seat.fx, z: seat.fz, r: 1.1, kind: 'chair', idx: seat.idx, label });
+    if (sittable) W.interact.push({ x: seat.fx, z: seat.fz, r: 1.1, kind: 'chair', idx: seat.idx, label, look: { x, z } }); // must face the chair itself
     return seat;
   }
   // Yaw that faces from (x,z) toward (tx,tz)
@@ -242,6 +242,10 @@ export function buildWorld(scene) {
       g.strokeRect(x, y, cw, ch); g.fillStyle = S.numColor(n); g.beginPath(); g.ellipse(x + cw / 2, y + ch / 2, 20, 26, 0, 0, 7); g.fill();
       g.fillStyle = '#fff'; g.fillText(n, x + cw / 2, y + ch / 2);
     }
+    for (let row = 0; row < 3; row++) {
+      g.strokeRect(960, y0 + row * ch, 50, ch);
+      g.fillStyle = '#f2e6c8'; g.fillText('2:1', 985, y0 + row * ch + 50);
+    }
     const labs = ['1st 12', '2nd 12', '3rd 12'];
     for (let i = 0; i < 3; i++) { g.strokeRect(x0 + i * cw * 4, y0 + ch * 3, cw * 4, 50); g.fillStyle = '#f2e6c8'; g.fillText(labs[i], x0 + i * cw * 4 + cw * 2, y0 + ch * 3 + 25); }
     const outs = ['1-18', 'EVEN', 'RED', 'BLACK', 'ODD', '19-36'];
@@ -278,6 +282,16 @@ export function buildWorld(scene) {
   W.interact.push({ x: RX, z: RZ, r: 3.4, kind: 'roulette', label: 'Play Roulette' });
   const rl = { phase: 'bet', result: null, last: null, spinAt: 0 };
   W.roulette = rl;
+  W.rouletteDealerSpot = { x: RX + 0.65, z: RZ - 1.42, ry: Math.PI };
+  const rlTray = new THREE.Vector3(RX + 0.6, 0.9, RZ - 0.97);
+  box(0.75, 0.06, 0.22, darkWood, rlTray.x, 0.85, rlTray.z);
+  const marker = new THREE.Group();
+  cyl(0.032, 0.041, 0.018, gold, 0, 0.009, 0, 24, marker);
+  const markerTop = M(0xffeca8, { emissive: 0x8d570e, emissiveIntensity: 0.55 });
+  cyl(0.023, 0.032, 0.085, markerTop, 0, 0.056, 0, 24, marker);
+  scene.add(marker); marker.visible = false;
+  const pocketLight = new THREE.Mesh(new THREE.RingGeometry(0.033, 0.045, 24), new THREE.MeshBasicMaterial({ color: 0xffdc83, side: THREE.DoubleSide }));
+  pocketLight.rotation.x = -Math.PI / 2; scene.add(pocketLight); pocketLight.visible = false;
   // chip stacks on the felt for every bet (felt canvas 1024x512 covers 4.6 x 2.3 m)
   const feltPos = (cx, cy) => ({ x: RX - 2.3 + cx / 1024 * 4.6, z: RZ - 1.15 + cy / 512 * 2.3 });
   const OUTS = ['low', 'even', 'red', 'black', 'odd', 'high'];
@@ -288,8 +302,7 @@ export function buildWorld(scene) {
     if (k[0] === 'c') return feltPos(985, 70 + (3 - +k[1]) * 100 + 50);
     const i = OUTS.indexOf(k); return i >= 0 ? feltPos(360 + i * 100 + 50, 445) : null;
   }
-  // Casino chips with printed values: 1 white, 5 red, 25 green, 100 black, 500 purple, 1000 gold. A bet is shown as the fewest chips.
-  const DENOMS = [[1000, '#d4a440', '1K'], [500, '#7a2bd6', '500'], [100, '#222222', '100'], [25, '#1f8a4c', '25'], [5, '#c4161c', '5'], [1, '#ecebe6', '1']];
+  const DENOMS = [[10000000, '#2c4c56', '10M'], [1000000, '#186c6a', '1M'], [100000, '#503b26', '100K'], [25000, '#254991', '25K'], [5000, '#b16419', '5K'], [1000, '#d4a440', '1K'], [500, '#7a2bd6', '500'], [100, '#222222', '100'], [25, '#1f8a4c', '25'], [5, '#c4161c', '5'], [1, '#ecebe6', '1']];
   const chipGeo = new THREE.CylinderGeometry(0.04, 0.04, 0.0115, 28), chipMats = {};
   const chipMat = ([, col, label]) => chipMats[label] || (chipMats[label] = (() => {
     const t = canvasTex(128, 128, (g, w) => {
@@ -302,133 +315,526 @@ export function buildWorld(scene) {
     const side = new THREE.MeshStandardMaterial({ color: col, roughness: 0.45 }), top = new THREE.MeshStandardMaterial({ map: t.t, roughness: 0.4 });
     return [side, top, top];
   })());
-  function chipStack(group, x, z, y0, amount, maxChips = 12) {
-    const list = []; let rest = Math.floor(amount);
-    for (const d of DENOMS) { while (rest >= d[0] && list.length < maxChips) { list.push(d); rest -= d[0]; } }
-    list.forEach((d, i) => { const m = new THREE.Mesh(chipGeo, chipMat(d)); m.position.set(x + (Math.sin(i * 2.1) * 0.003), y0 + i * 0.0118, z + Math.cos(i * 1.7) * 0.003); m.rotation.y = i * 0.7; group.add(m); });
-  }
   const chipGroup = new THREE.Group(); scene.add(chipGroup);
-  W.rlChips = (bets) => {
-    chipGroup.clear();
-    const byKey = {};
-    for (const [, , color, k, amt] of bets || []) (byKey[k] = byKey[k] || []).push([color, amt]);
-    for (const k in byKey) {
-      const p = betSpot(k); if (!p) continue;
-      byKey[k].forEach(([color, amt], j) => chipStack(chipGroup, p.x + (j % 3) * 0.05 - 0.05, p.z + Math.floor(j / 3) * 0.05, 0.847, amt, 8));
+  const rlStacks = new Map(), rlMoves = new Set(), rlEvents = [];
+  const rlFx = (name, pos, arg) => W.onRoulette?.(name, pos, arg);
+  function fillRlStack(group, amount) {
+    group.clear();
+    const chips = [];
+    for (const d of DENOMS) {
+      while (amount >= d[0]) { chips.push(d); amount -= d[0]; }
+    }
+    const rows = chips.length > 13 ? Math.ceil(chips.length / 3) : Math.max(1, chips.length);
+    const columns = Math.ceil(chips.length / rows);
+    chips.forEach((d, i) => {
+      const m = new THREE.Mesh(chipGeo, chipMat(d));
+      m.scale.set(0.64, Math.min(1, 13 / rows), 0.64);
+      m.position.set((Math.floor(i / rows) - (columns - 1) / 2) * 0.053, 0.006 + i % rows * Math.min(0.0118, 0.15 / rows), 0);
+      m.rotation.y = i * 0.7; group.add(m);
+    });
+  }
+  const rlPoint = (p, y = 0.84) => new THREE.Vector3(p.x, y, p.z);
+  function animateRl(group, from, to, at, duration, arc, done) {
+    group.position.copy(from);
+    group.visible = false;
+    rlMoves.add({ group, from, to, at, duration, arc, done });
+  }
+  function placeRl(stack, added, now, mine) {
+    const moving = new THREE.Group(); chipGroup.add(moving); fillRlStack(moving, added);
+    moving.userData.betKey = stack.key;
+    const target = rlPoint(stack.p);
+    const from = mine ? rlPoint(stack.p, 0.98) : rlPoint({ x: stack.p.x, z: RZ + 1.08 }, 0.87);
+    const delay = mine ? 330 : 30;
+    animateRl(moving, from, target, now + delay, mine ? 140 : 340, mine ? 0 : 0.07, late => {
+      chipGroup.remove(moving);
+      if (rlStacks.get(stack.key) !== stack) return;
+      fillRlStack(stack.group, stack.landed += added);
+      if (!late) rlFx('chipDrop', stack.p, moving.children.length);
+    });
+  }
+  function settleRl(result, totals, now, instant) {
+    const p = betSpot('n' + result);
+    const markerSpot = rlPoint({ x: p.x, z: p.z - 0.14 });
+    if (instant) { marker.position.copy(markerSpot); marker.visible = true; }
+    else animateRl(marker, rlTray, markerSpot, now, 280, 0.13, late => { if (!late) rlFx('knock', p); });
+    for (const [key, stack] of rlStacks) {
+      const { profit } = totals.get(key);
+      if (!profit) {
+        if (instant) chipGroup.remove(stack.group);
+        else {
+          const start = now + 450 + Math.round((stack.p.x - RX + 1) * 95);
+          rlMoves.add({ group: stack.group, from: rlPoint(stack.p), to: rlTray, at: start, duration: 460, arc: 0.035, done: () => chipGroup.remove(stack.group) });
+        }
+      } else {
+        const pay = new THREE.Group(); chipGroup.add(pay); fillRlStack(pay, profit);
+        const to = rlPoint({ x: stack.p.x, z: stack.p.z + 0.11 });
+        if (instant) pay.position.copy(to);
+        else animateRl(pay, rlTray, to, now + 1230, 520, 0.055, late => { if (!late && stack === rlPayoutFocus) rlFx('chipPay', to, pay.children.length); });
+      }
+    }
+  }
+  let rlPayoutFocus = null;
+  W.rlChips = (st, now, prev, myId) => {
+    if (!prev || (st.phase === 'bet' && prev.phase !== 'bet')) {
+      chipGroup.clear(); rlStacks.clear(); rlMoves.clear(); rlEvents.length = 0; marker.visible = false;
+    }
+    if (st.phase === 'show' && prev?.phase === 'show') return;
+    const totals = new Map();
+    for (const [id, , , key, amount, multiplier] of st.bets) {
+      const total = totals.get(key) || { amount: 0, profit: 0, mine: 0 };
+      total.amount += amount; total.profit += amount * Math.max(0, multiplier - 1);
+      if (id === myId) total.mine += amount;
+      totals.set(key, total);
+    }
+    for (const [key, stack] of rlStacks) {
+      if (!totals.has(key)) { chipGroup.remove(stack.group); rlStacks.delete(key); }
+    }
+    rlPayoutFocus = null;
+    for (const [key, total] of totals) {
+      const p = betSpot(key); if (!p) continue;
+      let stack = rlStacks.get(key);
+      if (!stack) {
+        const group = new THREE.Group(); group.position.copy(rlPoint(p)); chipGroup.add(group);
+        stack = { key, p, group, amount: 0, landed: 0, mine: 0 }; rlStacks.set(key, stack);
+      }
+      if (!prev || total.amount < stack.amount) {
+        for (const move of rlMoves) if (move.group.userData.betKey === key) { chipGroup.remove(move.group); rlMoves.delete(move); }
+        fillRlStack(stack.group, stack.landed = total.amount);
+      } else if (total.amount > stack.amount) {
+        placeRl(stack, total.amount - stack.amount, now, total.mine > stack.mine);
+      }
+      stack.amount = total.amount; stack.mine = total.mine;
+      if (total.profit && (!rlPayoutFocus || total.mine)) rlPayoutFocus = stack;
+    }
+    if (st.phase === 'show') {
+      if (prev) {
+        rlEvents.push({ at: now, run: () => rlFx('mark', betSpot('n' + st.result)) });
+        const loss = [...rlStacks.values()].find(stack => !totals.get(stack.key).profit);
+        if (loss) rlEvents.push({ at: now + 450, run: () => { rlFx('sweep', loss.p); rlFx('chipSweep', loss.p); } });
+        if (rlPayoutFocus) rlEvents.push({ at: now + 1230, run: () => rlFx('pay', rlPayoutFocus.p) });
+        rlEvents.push({ at: now + 1750, run: () => rlFx('settled'), always: true });
+      }
+      settleRl(st.result, totals, now, !prev);
     }
   };
   const A = Math.PI * 2 / 37, wheelAngle = t => t * 0.45;
   const pocketA = n => S.WHEEL.indexOf(n) * A;
   W.updaters.push((dt, now) => {
+    for (const move of rlMoves) {
+      if (now < move.at) continue;
+      const u = Math.min(1, (now - move.at) / move.duration);
+      move.group.visible = true;
+      move.group.position.lerpVectors(move.from, move.to, u * (2 - u));
+      move.group.position.y += Math.sin(u * Math.PI) * move.arc;
+      if (u === 1) { rlMoves.delete(move); move.done(now - move.at - move.duration > 400); }
+    }
+    while (rlEvents.length && rlEvents[0].at <= now) {
+      const event = rlEvents.shift();
+      if (event.always || now - event.at <= 400) event.run();
+    }
     const t = now / 1000, th = wheelAngle(t);
     spinner.rotation.y = th;
     let psi, r = 0.5, y = WC.y + 0.135;
     if (rl.phase === 'spin' && rl.result != null) {
-      const u = Math.min(1, (now - rl.spinAt) / 7600);
+      const u = Math.max(0, Math.min(1, (now - rl.spinAt) / 7600));
       psi = pocketA(rl.result) - th + Math.PI * 2 * 7 * Math.pow(1 - u, 2.4);
       if (u < 0.62) { r = 0.73; y = WC.y + 0.15; }
       else if (u < 0.9) { const k = (u - 0.62) / 0.28; r = 0.73 - 0.23 * k; y = WC.y + 0.135 + Math.abs(Math.sin(k * Math.PI * 3)) * 0.05 * (1 - k); }
+      if (!rl.dropped && u >= 0.62) {
+        rl.dropped = true;
+        if (u < 0.68) rlFx('ballDrop', WC);
+      }
+      if (!rl.landed && u >= 1) {
+        rl.landed = true;
+        if (now - rl.spinAt < 8000) rlFx('ballLand', WC);
+      }
     } else if (rl.last != null) psi = pocketA(rl.last) - th;
     else { ball.visible = false; return; }
     ball.visible = true;
     ball.position.set(WC.x + Math.cos(psi) * r, y, WC.z + Math.sin(psi) * r);
+    pocketLight.visible = rl.phase === 'show' || (rl.phase === 'spin' && rl.landed);
+    pocketLight.position.set(ball.position.x, WC.y + 0.103, ball.position.z);
   });
 
-  // ---------------- blackjack table
-  const BX = 9, BZ = -4.6;
+  // ---------------- blackjack table (BJ-REALISM-20261203)
+  // A real-table layout: padded leather rail, printed felt, the shoe on the dealer's right (seat 0 acts first, so the deal sweeps away from
+  // the shoe), a discard holder on the dealer's left and a chip rack in front of the dealer. Everything is driven by the server's 'bj'
+  // snapshots (no rules or payouts here): each wager sits in its seat's betting circle, cards leave the shoe one at a time on one dealer
+  // clock, the hole card turns over where it lies, and the dealer settles seat by seat (sweeps a loss, pays a win, knocks a push) before
+  // collecting the cards. Sounds and gestures go out through W.onBj(type, data) at the moment things land, so audio matches the picture.
+  const BX = 9, BZ = -4.6, FELT = 0.81, R_BET = 1.6, R_CARD = 1.28, R_SEAT = 2.42; // seats close to the rail so your own hand is near you
+  const seatsPos = [150, 110, 70, 30].map(d => { const a = d * Math.PI / 180; return { a, x: BX + Math.cos(a) * R_SEAT, z: BZ + Math.sin(a) * R_SEAT, lx: Math.sin(a), lz: -Math.cos(a) }; });
+  // a point on a seat's line from the table centre: r = distance from the centre, lat = sideways (+ = that player's right)
+  const onSeat = (si, r, lat = 0) => { const p = seatsPos[si]; return { x: BX + Math.cos(p.a) * r + p.lx * lat, z: BZ + Math.sin(p.a) * r + p.lz * lat }; };
+  const PXM = 512 / 1.92; // felt canvas pixels per metre
   const bjFelt = canvasTex(1024, 1024, (g, w) => {
     const c = w / 2;
-    g.fillStyle = '#116b3a'; g.fillRect(0, 0, w, w);
-    g.fillStyle = '#f2e6c8'; g.font = '700 46px Georgia'; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillText('BLACKJACK PAYS 3 TO 2', c, c + 170);
-    g.font = '600 30px Georgia'; g.fillText('DEALER STANDS ON ALL 17s', c, c + 225);
-    g.strokeStyle = '#f2e6c8'; g.lineWidth = 4;
-    for (const deg of [150, 110, 70, 30]) { const a = deg * Math.PI / 180; g.beginPath(); g.arc(c + Math.cos(a) * 400, c + Math.sin(a) * 400, 50, 0, 7); g.stroke(); }
+    const grad = g.createRadialGradient(c, c, 30, c, c, c);
+    grad.addColorStop(0, '#1b8c4f'); grad.addColorStop(0.65, '#137343'); grad.addColorStop(1, '#0b5631');
+    g.fillStyle = grad; g.fillRect(0, 0, w, w);
+    for (let i = 0; i < 12000; i++) { g.fillStyle = Math.random() < 0.5 ? 'rgba(0,0,0,.05)' : 'rgba(255,255,255,.028)'; g.fillRect(Math.random() * w, Math.random() * w, 1.5, 1.5); }
+    const ink = '#f2e6c8', goldInk = '#e3c47c';
+    // text printed along an arc, upright for the players (canvas down = toward the seats)
+    const arcText = (text, r, font, color) => {
+      g.font = font; g.fillStyle = color; g.textAlign = 'center'; g.textBaseline = 'middle';
+      const chars = [...text], ws = chars.map(ch => g.measureText(ch).width + 3), tot = ws.reduce((a, b) => a + b, 0);
+      let th = Math.PI / 2 + tot / r / 2;
+      chars.forEach((ch, i) => { const a = th - ws[i] / r / 2; g.save(); g.translate(c + Math.cos(a) * r, c + Math.sin(a) * r); g.rotate(a - Math.PI / 2); g.fillText(ch, 0, 0); g.restore(); th -= ws[i] / r; });
+    };
+    g.strokeStyle = goldInk; g.lineWidth = 3;
+    g.beginPath(); g.arc(c, c, 0.95 * PXM, 0.22, Math.PI - 0.22); g.stroke();
+    g.beginPath(); g.arc(c, c, 0.64 * PXM, 0.55, Math.PI - 0.55); g.stroke();
+    arcText('BLACKJACK PAYS 3 TO 2', 0.86 * PXM, '700 40px Georgia', ink);
+    arcText('DEALER MUST STAND ON ALL 17s', 0.73 * PXM, '600 25px Georgia', goldInk);
+    g.lineWidth = 2; g.strokeStyle = 'rgba(227,196,124,.7)'; g.beginPath(); g.arc(c, c, 498, 0.02, Math.PI - 0.02); g.stroke();
+    // betting circles: gold outer ring, cream inner ring, small diamond pips
+    for (const deg of [150, 110, 70, 30]) {
+      const a = deg * Math.PI / 180, x = c + Math.cos(a) * R_BET * PXM, y = c + Math.sin(a) * R_BET * PXM;
+      g.lineWidth = 5; g.strokeStyle = goldInk; g.beginPath(); g.arc(x, y, 50, 0, 7); g.stroke();
+      g.lineWidth = 2; g.strokeStyle = ink; g.beginPath(); g.arc(x, y, 41, 0, 7); g.stroke();
+      g.fillStyle = goldInk; for (let k = 0; k < 4; k++) { const b = k * Math.PI / 2 + Math.PI / 4; g.save(); g.translate(x + Math.cos(b) * 50, y + Math.sin(b) * 50); g.rotate(b); g.fillRect(-4, -4, 8, 8); g.restore(); }
+    }
   });
-  const bjBase = new THREE.Mesh(new THREE.CylinderGeometry(2, 2, 0.8, 40, 1, false, -Math.PI / 2, Math.PI), darkWood); bjBase.position.set(BX, 0.4, BZ); scene.add(bjBase);
-  const bjTop = new THREE.Mesh(new THREE.CircleGeometry(1.92, 48, Math.PI, Math.PI), M(0x9fb8a6, { map: bjFelt.t, roughness: 0.95, normalMap: feltN, normalScale: new THREE.Vector2(0.5, 0.5) })); bjTop.rotation.x = -Math.PI / 2; bjTop.position.set(BX, 0.81, BZ); scene.add(bjTop);
-  const pad = new THREE.Mesh(new THREE.TorusGeometry(1.98, 0.08, 10, 40, Math.PI), M(0x2a0c06, { roughness: 0.5 })); pad.rotation.x = Math.PI / 2; pad.position.set(BX, 0.82, BZ); scene.add(pad);
-  box(4.1, 0.85, 0.5, darkWood, BX, 0.42, BZ - 0.25);
-  box(0.6, 0.12, 0.4, M(0x8c1820), BX + 1.4, 0.9, BZ - 0.2); // card shoe
-  const seatsPos = [150, 110, 70, 30].map(d => { const a = d * Math.PI / 180; return { a, x: BX + Math.cos(a) * 2.55, z: BZ + Math.sin(a) * 2.55 }; });
-  W.bjSeats = seatsPos.map(s => chair(s.x, s.z, faceTo(s.x, s.z, BX, BZ), { sittable: false }));
-  solidCircle(BX, BZ, 2.05); solidBox(BX - 2.1, BX + 2.1, BZ - 1.4, BZ);
-  W.interact.push({ x: BX, z: BZ + 0.8, r: 3.6, kind: 'bj', label: 'Play Blackjack', look: { x: BX, z: BZ } });
-  W.dealerSpot = { x: BX, z: BZ - 0.9, ry: Math.PI };
-  // Cards: dealt one by one from the shoe, flying across the felt; the dealer's hole card flips when revealed.
-  const cardTex = {}, sideMat = M(0xdddddd, { roughness: 0.6 });
+  const bjBase = new THREE.Mesh(new THREE.CylinderGeometry(2, 2, 0.8, 48, 1, false, -Math.PI / 2, Math.PI), darkWood); bjBase.position.set(BX, 0.4, BZ); scene.add(bjBase);
+  const bjTop = new THREE.Mesh(new THREE.CircleGeometry(1.92, 64, Math.PI, Math.PI), M(0xa9c2b0, { map: bjFelt.t, roughness: 0.96, normalMap: feltN, normalScale: new THREE.Vector2(0.45, 0.45) })); bjTop.rotation.x = -Math.PI / 2; bjTop.position.set(BX, FELT, BZ); scene.add(bjTop);
+  // padded leather arm rail with a walnut inner trim and a thin brass piping on the outside
+  const leather = M(0x2c140b, { roughness: 0.42 });
+  const rail = new THREE.Mesh(new THREE.TorusGeometry(2.0, 0.1, 16, 72, Math.PI), leather); rail.rotation.x = Math.PI / 2; rail.scale.z = 0.72; rail.position.set(BX, 0.85, BZ); scene.add(rail);
+  for (const sx of [-1, 1]) { const cap = new THREE.Mesh(new THREE.SphereGeometry(0.1, 16, 10), leather); cap.scale.y = 0.72; cap.position.set(BX + sx * 2.0, 0.85, BZ); scene.add(cap); }
+  const trim = new THREE.Mesh(new THREE.TorusGeometry(1.895, 0.022, 8, 72, Math.PI), darkWood); trim.rotation.x = Math.PI / 2; trim.position.set(BX, FELT + 0.01, BZ); scene.add(trim);
+  const piping = new THREE.Mesh(new THREE.TorusGeometry(2.1, 0.012, 6, 72, Math.PI), gold); piping.rotation.x = Math.PI / 2; piping.position.set(BX, 0.79, BZ); scene.add(piping);
+  box(4.1, 0.85, 0.5, darkWood, BX, 0.42, BZ - 0.25);                 // dealer's side of the table
+  box(4.14, 0.03, 0.54, leather, BX, 0.86, BZ - 0.25);
+  // card shoe on the dealer's right: dark acrylic body, slanted deck inside, brass lip at the mouth
+  const cardTex = {}, sideMat = M(0xf3efe6, { roughness: 0.6 });
   const cardMat = code => {
     if (!cardTex[code]) { const ct = canvasTex(128, 180, g => S.drawCard(g, code, 2, 2, 124, 176)); cardTex[code] = new THREE.MeshStandardMaterial({ map: ct.t, roughness: 0.6 }); }
     return cardTex[code];
   };
-  const cardGeo = new THREE.BoxGeometry(0.17, 0.004, 0.24);
-  const SHOE = new THREE.Vector3(BX + 1.4, 0.98, BZ - 0.2);
-  seatsPos.forEach((p, si) => W.addLabel('bs' + si, BX + Math.cos(p.a) * 1.45, 1.25, BZ + Math.sin(p.a) * 1.45, 0.9, 0.34));
-  W.addLabel('bd', BX, 1.25, BZ + 0.2, 0.9, 0.32); W.addLabel('bj', BX, 2.9, BZ, 3.2, 0.8); W.addLabel('rl', RX, 2.5, RZ, 3.2, 0.8);
+  const SHOE_RY = 0.6;
+  const shoe = new THREE.Group(); shoe.position.set(BX - 1.3, FELT, BZ + 0.3); shoe.rotation.y = SHOE_RY; scene.add(shoe);
+  const shoeMat = M(0x4a0b12, { roughness: 0.22, metalness: 0.1 });
+  box(0.19, 0.03, 0.34, shoeMat, 0, 0.015, 0, shoe);
+  for (const sx of [-1, 1]) box(0.02, 0.12, 0.34, shoeMat, sx * 0.095, 0.06, 0, shoe);
+  box(0.19, 0.13, 0.02, shoeMat, 0, 0.065, -0.16, shoe);
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.08, 0.27), [sideMat, sideMat, cardMat('??'), sideMat, sideMat, sideMat]); deck.position.set(0, 0.07, -0.01); deck.rotation.x = 0.16; shoe.add(deck);
+  box(0.2, 0.035, 0.03, gold, 0, 0.025, 0.17, shoe);
+  shoe.updateMatrixWorld(true);
+  const SHOE_OUT = shoe.localToWorld(new THREE.Vector3(0, 0.07, 0.2));
+  // discard holder on the dealer's left; the pile inside grows as hands are collected
+  const discard = new THREE.Group(); discard.position.set(BX + 1.3, FELT, BZ + 0.3); discard.rotation.y = -SHOE_RY; scene.add(discard);
+  const discGlass = M(0xd8ecff, { transparent: true, opacity: 0.22, roughness: 0.08 });
+  box(0.2, 0.012, 0.28, shoeMat, 0, 0.006, 0, discard);
+  for (const sx of [-1, 1]) box(0.012, 0.13, 0.28, discGlass, sx * 0.1, 0.065, 0, discard);
+  box(0.2, 0.13, 0.012, discGlass, 0, 0.065, -0.14, discard);
+  const pile = new THREE.Mesh(new THREE.BoxGeometry(0.17, 1, 0.24), [sideMat, sideMat, cardMat('??'), sideMat, sideMat, sideMat]); pile.position.y = 0.012; pile.scale.y = 0.001; discard.add(pile);
+  discard.updateMatrixWorld(true);
+  const DISCARD = discard.localToWorld(new THREE.Vector3(0, 0.05, 0)), DISCARD_RY = -SHOE_RY;
+  // dealer's chip rack: eight tubes of chips lying in a walnut tray
+  const rack = new THREE.Group(); rack.position.set(BX, FELT, BZ + 0.15); scene.add(rack);
+  box(0.92, 0.03, 0.22, darkWood, 0, 0.015, 0, rack);
+  const tubeTex = col => canvasTex(64, 256, (g, w, h) => {
+    g.fillStyle = col; g.fillRect(0, 0, w, h);
+    for (let y = 0; y < h; y += 16) { g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(0, y, w, 2); g.fillStyle = col === '#ecebe6' ? '#9b968a' : '#f4f1e8'; for (let x = (y / 16) % 2 * 10; x < w; x += 21) g.fillRect(x, y + 4, 7, 9); }
+  }).t;
+  [0, 1, 2, 3, 3, 4, 4, 5].forEach((di, i) => {
+    const d = DENOMS[di], tube = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.19, 20), [M(0xffffff, { map: tubeTex(d[1]), roughness: 0.45 }), chipMat(d)[1], chipMat(d)[1]]);
+    tube.rotation.x = Math.PI / 2; tube.position.set(-0.4 + i * 0.114, 0.066, 0); rack.add(tube);
+  });
+  const RACK = { x: BX, y: FELT + 0.07, z: BZ + 0.15 };
+  W.bjSeats = seatsPos.map(s => chair(s.x, s.z, faceTo(s.x, s.z, BX, BZ), { sittable: false }));
+  solidCircle(BX, BZ, 2.05); solidBox(BX - 2.1, BX + 2.1, BZ - 1.4, BZ);
+  W.interact.push({ x: BX, z: BZ + 0.8, r: 3.6, kind: 'bj', label: 'Play Blackjack', look: { x: BX, z: BZ } });
+  W.dealerSpot = { x: BX, z: BZ - 0.9, ry: Math.PI };
+  W.bjPos = { table: { x: BX, z: BZ }, shoe: { x: SHOE_OUT.x, z: SHOE_OUT.z }, rack: RACK, seat: si => onSeat(si, R_BET) };
+  // floating labels: above each hand (high enough to clear the cards from a seat or from behind the chairs) and above the dealer's cards
+  seatsPos.forEach((p, si) => { const q = onSeat(si, 1.3); W.addLabel('bs' + si, q.x, 1.5, q.z, 1.0, 0.38); });
+  W.addLabel('bd', BX, 1.38, BZ + 0.12, 1.0, 0.36); W.addLabel('bj', BX, 2.9, BZ, 3.2, 0.8); W.addLabel('rl', RX, 2.5, RZ, 3.2, 0.8);
   W.addLabel('slots', ROOM.x0 + 1.2, 3.55, 0, 3.4, 0.85); W.addLabel('dice0', 25.5, 2.3, 6.5, 2.2, 0.6); W.addLabel('dice1', 25.5, 2.3, 11, 2.2, 0.6);
   W.addLabel('pk0', ROOM.x1 - 0.8, 5.55, -9.5, 2.2, 0.6); W.addLabel('pk1', ROOM.x1 - 0.8, 5.55, -3, 2.2, 0.6);
-  const cardGroup = new THREE.Group(); scene.add(cardGroup);
-  const slots = new Map(); // "d0" / "s2_1" -> { g, mesh, code, t0, to, rot, flip }
-  let bjReady = false;
-  W.bjShow = (st, mySeat = -1) => {
-    const want = new Map(), now = performance.now();
-    const place = (key, code, x, z, rot, i) => want.set(key, { code, x, z, rot, y: 0.835 + i * 0.004 });
-    const dc = st.dealer || [];
-    dc.forEach((c, i) => place('d' + i, c, BX + (i - (dc.length - 1) / 2) * 0.1, BZ + 0.45, 0, i));
-    (st.seats || []).forEach((s, si) => {
-      if (!s || !s.cards) return;
-      const p = seatsPos[si], rot = -(p.a - Math.PI / 2);
-      s.cards.forEach((c, i) => { const off = (i - (s.cards.length - 1) / 2) * 0.1; place(`s${si}_${i}`, c, BX + Math.cos(p.a) * 1.45 + Math.cos(rot) * off, BZ + Math.sin(p.a) * 1.45 - Math.sin(rot) * off, rot, i); });
-    });
-    for (const [k, s] of slots) if (!want.has(k)) { cardGroup.remove(s.g); slots.delete(k); }
-    // deal order: round robin, one card per seat then the dealer
-    const order = []; for (let r = 0; r < 12; r++) { for (let si = 0; si < 4; si++) order.push(`s${si}_${r}`); order.push('d' + r); }
-    let n = 0;
-    for (const key of order) {
-      const w = want.get(key); if (!w) continue;
-      let s = slots.get(key);
-      if (!s) {
-        const g = new THREE.Group(), mesh = new THREE.Mesh(cardGeo, [sideMat, sideMat, cardMat(w.code), cardMat('??'), sideMat, sideMat]);
-        mesh.rotation.x = w.code === '??' ? Math.PI : 0; g.add(mesh); cardGroup.add(g);
-        s = { g, mesh, code: w.code, t0: bjReady ? now + 60 + n * 230 : now - 1000, w, from: bjReady ? SHOE : new THREE.Vector3(w.x, w.y, w.z), flip: null };
-        slots.set(key, s); if (bjReady) { n++; g.visible = false; }
-      } else if (s.code !== w.code) {
-        s.code = w.code; s.mesh.material[2] = cardMat(w.code); s.flip = { t0: now + 250, from: s.mesh.rotation.x };
-      }
-      s.w = w;
+
+  // --- table state shown in 3D
+  const cardGeo = new THREE.BoxGeometry(0.17, 0.004, 0.24);
+  const bjGroup = new THREE.Group(); scene.add(bjGroup);
+  const T = { cards: new Map(), seats: [0, 1, 2, 3].map(() => ({ stacks: [], swept: false, out: '' })), free: 0, settled: false, discarded: 0, st: null, mine: -1 };
+  W.bjDebug = T; // for tests from the console
+  // BJ-SEATED-HUD-20261203: the cards as they lie on the felt right now, in dealing order. A card counts once it has landed;
+  // a face-down card (the dealer's hole card until its in-place turn-over finishes) is '??'. Cards still in the air are left out.
+  W.bjHand = seat => {
+    const row = pre => { const out = []; for (let i = 0; i < 30; i++) { const c = T.cards.get(pre + i); if (!c || !c.landed) break; out.push(c.faceUp ? c.code : '??'); } return out; };
+    return { dealer: row('d'), me: seat >= 0 ? row(`s${seat}_`) : [], me2: seat >= 0 ? row(`s${seat}b_`) : [] };
+  };
+  W.bjCardsLanded = (seat, count) =>
+    T.cards.get('d0')?.landed === true &&
+    T.cards.get(`s${seat}_${count - 1}`)?.landed === true &&
+    [...T.cards.values()].every(card => card.landed);
+  const fx = (type, d) => { if (W.onBj) W.onBj(type, d); };
+  const LATE = 400; // ms: an event this overdue (hidden tab, long frame) still moves things into place but plays no sound or gesture
+  const DEAL_GAP = 340, FLY = 390;
+  const tweens = new Set(), events = [];
+  const at = (t, fn) => events.push({ t, fn });
+  const easeOut = u => 1 - Math.pow(1 - u, 3), easeIn = u => u * u, smooth = u => u * u * (3 - 2 * u);
+  // tween an object from wherever it is when the tween starts; opt: arc (lift in the middle), flip {mesh, to, a, b}, scale, hide, easeIn, land(late)
+  function tween(o, t0, dur, to, opt = {}) { const tw = { o, t0, dur, to, ...opt, from: null }; if (opt.hide) o.visible = false; tweens.add(tw); return tw; }
+  function stepTween(tw, now, force) {
+    const o = tw.o;
+    if (!tw.from) tw.from = { x: o.position.x, y: o.position.y, z: o.position.z, ry: o.rotation.y, s: o.scale.x, rz: tw.flip ? tw.flip.mesh.rotation.z : 0 };
+    o.visible = true;
+    const u = force ? 1 : Math.min(1, (now - tw.t0) / tw.dur), e = tw.easeIn ? easeIn(u) : easeOut(u), f = tw.from, to = tw.to;
+    o.position.set(f.x + ((to.x ?? f.x) - f.x) * e, f.y + ((to.y ?? f.y) - f.y) * e + Math.sin(u * Math.PI) * (tw.arc || 0), f.z + ((to.z ?? f.z) - f.z) * e);
+    if (to.ry != null) o.rotation.y = f.ry + (to.ry - f.ry) * e;
+    if (tw.scale != null) o.scale.setScalar(f.s + (tw.scale - f.s) * e);
+    if (tw.flip) { const a = tw.flip.a || 0, b = tw.flip.b || 1, k = smooth(Math.max(0, Math.min(1, (u - a) / (b - a)))); tw.flip.mesh.rotation.z = f.rz + (tw.flip.to - f.rz) * k; }
+    if (u >= 1) { tweens.delete(tw); if (tw.land) tw.land(!!force || now - tw.t0 - tw.dur > LATE); }
+  }
+  // jump every running animation and queued event to its end (used before a reset or a fresh snapshot)
+  function flush() {
+    for (let guard = 0; guard < 5 && (tweens.size || events.length); guard++) {
+      [...tweens].sort((a, b) => a.t0 - b.t0).forEach(tw => stepTween(tw, 0, true));
+      events.sort((a, b) => a.t - b.t); while (events.length) events.shift().fn(true);
     }
-    bjReady = true;
+  }
+  // fixed spots so cards already on the felt never shift when another card arrives: player cards cascade toward the player's right
+  const seatCard = (si, i, h = null) => { const p = onSeat(si, R_CARD - i * 0.03, (h == null ? -0.05 : h ? 0.16 : -0.27) + i * 0.058); return { x: p.x, z: p.z, y: FELT + 0.0025 + i * 0.0045, ry: -(seatsPos[si].a - Math.PI / 2) }; };
+  const dealerCard = i => ({ x: BX - 0.2 + i * 0.13, z: BZ + 0.52, y: FELT + 0.0025 + i * 0.0045, ry: 0 });
+  function makeCard(code) {
+    const g = new THREE.Group(), mesh = new THREE.Mesh(cardGeo, [sideMat, sideMat, cardMat(code), cardMat('??'), sideMat, sideMat]);
+    mesh.castShadow = true; mesh.receiveShadow = true; g.add(mesh); bjGroup.add(g);
+    return { g, mesh, code, landed: false, faceUp: false, spot: null };
+  }
+  // one card from the shoe to its spot. faceDown keeps it back-up even when its value is known (the hole card)
+  function deal(key, code, spot, now, instant, faceDown) {
+    const c = makeCard(code === '??' ? '??' : code); c.spot = spot; T.cards.set(key, c);
+    const up = code !== '??' && !faceDown;
+    if (faceDown) c.code = '??';
+    if (instant) { c.g.position.set(spot.x, spot.y, spot.z); c.g.rotation.y = spot.ry; c.mesh.rotation.z = up ? 0 : Math.PI; c.landed = true; c.faceUp = up; return c; }
+    const t = Math.max(now, T.free); T.free = t + DEAL_GAP;
+    c.g.position.copy(SHOE_OUT); c.g.rotation.y = SHOE_RY; c.mesh.rotation.z = Math.PI;
+    at(t, late => { if (!late) fx('dealer', { act: 'deal', x: spot.x, z: spot.z }); });
+    at(t + FLY - 100, late => { if (!late) fx('sfx', { name: 'cardSlide', pos: spot }); });
+    tween(c.g, t, FLY, { x: spot.x, y: spot.y, z: spot.z, ry: spot.ry }, { hide: true, arc: 0.1, flip: up ? { mesh: c.mesh, to: 0, a: 0.15, b: 0.8 } : null, land: () => { c.landed = true; c.faceUp = up; refresh(); } });
+    return c;
+  }
+  // turn a face-down card over where it lies (lifted just enough to clear the felt)
+  function reveal(c, code, now, instant) {
+    c.code = code; c.mesh.material[2] = cardMat(code);
+    if (instant) { c.mesh.rotation.z = 0; c.faceUp = true; return; }
+    const t = Math.max(now, T.free) + 150; T.free = t + 700;
+    at(t, late => { if (!late) fx('dealer', { act: 'flip', x: c.spot.x, z: c.spot.z }); });
+    at(t + 200, late => { if (!late) fx('sfx', { name: 'cardFlip', pos: c.spot }); });
+    tween(c.g, t, 440, {}, { arc: 0.09, flip: { mesh: c.mesh, to: 0 }, land: () => { c.faceUp = true; refresh(); } });
+  }
+  // Table chips include 5K and 25K plaques so any legal wager (up to 100,000, paid up to 3:2) shows its full value:
+  // biggest chips at the bottom, up to 12 per column, extra columns beside the first.
+  const BJ_DENOMS = [[25000, '#e0609e', '25K'], [5000, '#e8822e', '5K'], ...DENOMS];
+  const COLS = [[0, 0], [0.083, 0], [0.042, -0.072]];
+  function makeStack(amount) {
+    const g = new THREE.Group(), list = []; let rest = Math.floor(amount);
+    for (const d of BJ_DENOMS) while (rest >= d[0] && list.length < 36) { list.push(d); rest -= d[0]; }
+    list.forEach((d, n) => { const c = COLS[Math.floor(n / 12)], i = n % 12, m = new THREE.Mesh(chipGeo, chipMat(d)); m.position.set(c[0] + Math.sin(i * 2.1) * 0.003, 0.006 + i * 0.0118, c[1] + Math.cos(i * 1.7) * 0.003); m.rotation.y = n * 0.7; m.castShadow = true; m.receiveShadow = true; g.add(m); });
+    g.userData.colors = list.slice(-4).map(d => d[1]);
+    bjGroup.add(g); return g;
+  }
+  // a wager arriving in a betting circle. Your own chips drop out of your first-person hand when it opens (hands.js 'chip' releases at ~0.33 s);
+  // other players' chips slide in from their place at the rail while their avatar reaches.
+  // where a stack sits in the betting circle. h = null: an unsplit hand; 0 / 1: the two hands of a split (left / right half of the circle)
+  const stackSpot = (si, role, h = null) => h == null ? onSeat(si, R_BET, role === 'double' ? -0.1 : role === 'pay' ? 0.1 : 0)
+    : onSeat(si, R_BET + (role === 'double' ? 0.075 : role === 'pay' ? -0.08 : 0), h ? 0.09 : -0.09);
+  function placeBet(si, amt, role, now, instant, mine, h = null) {
+    const spot = stackSpot(si, role, h), g = makeStack(amt), S0 = T.seats[si];
+    S0.stacks.push({ g, amt, role, h });
+    if (instant) { g.position.set(spot.x, FELT, spot.z); return; }
+    fx('gesture', { si, act: 'bet', colors: g.userData.colors, pos: spot });
+    const from = onSeat(si, 1.95, 0.12);
+    if (mine) g.position.set(spot.x, FELT + 0.1, spot.z); else g.position.set(from.x, 0.95, from.z);
+    T.free = Math.max(T.free, now + 700); // the dealer starts (or continues) only once the chips are down
+    tween(g, now + (mine ? 330 : 200), mine ? 140 : 340, { x: spot.x, y: FELT, z: spot.z }, { hide: true, easeIn: mine, arc: mine ? 0 : 0.06, land: late => { if (!late) fx('sfx', { name: 'chipDrop', pos: spot, arg: g.children.length }); } });
+  }
+  // h = null sweeps every stack on the seat; 0 / 1 only that split hand's chips
+  function sweep(si, t, instant, h = null) {
+    const S0 = T.seats[si], all = h == null, stacks = all ? S0.stacks : S0.stacks.filter(x => x.h === h), pos = all ? onSeat(si, R_BET) : stackSpot(si, 'bet', h);
+    S0.stacks = all ? [] : S0.stacks.filter(x => x.h !== h);
+    if (all || h === 0) S0.swept = true;
+    if (all || h === 1) S0.swept2 = true;
+    if (instant) { stacks.forEach(s => bjGroup.remove(s.g)); return; }
+    at(t, late => { if (!late) { fx('dealer', { act: 'sweep', x: pos.x, z: pos.z }); fx('sfx', { name: 'chipSweep', pos }); } });
+    stacks.forEach((s, j) => tween(s.g, t + 140 + j * 50, 480, { x: RACK.x + (si - 1.5) * 0.12, y: RACK.y, z: RACK.z }, { arc: 0.05, scale: 0.5, land: () => bjGroup.remove(s.g) }));
+  }
+  function pay(si, amt, t, instant, h = null) {
+    const spot = stackSpot(si, 'pay', h), g = makeStack(amt);
+    T.seats[si].stacks.push({ g, amt, role: 'pay', h });
+    if (instant) { g.position.set(spot.x, FELT, spot.z); return; }
+    g.position.set(RACK.x + (si - 1.5) * 0.12, RACK.y, RACK.z);
+    at(t, late => { if (!late) fx('dealer', { act: 'pay', x: spot.x, z: spot.z }); });
+    tween(g, t + 120, 460, { x: spot.x, y: FELT, z: spot.z }, { hide: true, arc: 0.07, land: late => { if (!late) fx('sfx', { name: 'chipPay', pos: spot, arg: g.children.length }); } });
+  }
+  // chips going back to the player (a winner picking up, a push, or a refunded bet when someone leaves before the deal)
+  function giveBack(si, now, instant) {
+    const S0 = T.seats[si], stacks = S0.stacks, to = onSeat(si, 2.05); S0.stacks = [];
+    if (instant || !stacks.length) { stacks.forEach(s => bjGroup.remove(s.g)); return; }
+    at(now + 150, late => { if (!late) fx('sfx', { name: 'chipSweep', pos: to, arg: 0.6 }); });
+    stacks.forEach((s, j) => tween(s.g, now + 150 + j * 60, 420, { x: to.x, y: 0.92, z: to.z }, { arc: 0.05, scale: 0.4, land: () => bjGroup.remove(s.g) }));
+  }
+  const outcome = r => /Blackjack!/.test(r) ? 'bj' : /win/i.test(r) ? 'win' : /Push/.test(r) ? 'push' : r ? 'lose' : '';
+  // settle from the dealer's left (seat 3) to the dealer's right, after any card still in flight has landed
+  function settle(st, now, instant) {
+    let t = Math.max(now, T.free) + 550;
+    for (let si = 3; si >= 0; si--) {
+      const s = st.seats[si], S0 = T.seats[si];
+      if (!s || !s.bet || !s.result) continue;
+      // one entry per hand: [split hand index or null, result text, wager]
+      const parts = s.cards2 ? [[0, s.result, s.bet], [1, s.result2, s.bet2]] : [[null, s.result, s.bet]];
+      const back = (o, bet) => o === 'bj' ? bet * 2.5 : o === 'win' ? bet * 2 : o === 'push' ? bet : 0;
+      const staked = parts.reduce((a, p) => a + p[2], 0), returned = parts.reduce((a, p) => a + back(outcome(p[1]), p[2]), 0);
+      const o = parts.length === 1 ? outcome(s.result) : returned > staked ? 'win' : returned < staked ? 'lose' : 'push';
+      const result = parts.length === 1 ? s.result : `${s.result} / ${s.result2}`;
+      const done = late => { S0.out = o; S0.outId = s.id; refresh(); fx('settled', { si, outcome: o, result, late }); };
+      if (instant) {
+        for (const [h, r, bet] of parts) { const oh = outcome(r); if (oh === 'lose') sweep(si, 0, true, h); else if (oh === 'win' || oh === 'bj') pay(si, oh === 'bj' ? Math.floor(bet * 1.5) : bet, 0, true, h); }
+        S0.out = o; S0.outId = s.id; continue;
+      }
+      parts.forEach(([h, r, bet], n) => {
+        const oh = outcome(r), pos = stackSpot(si, 'bet', h), last = n === parts.length - 1;
+        const swept = h === 1 ? S0.swept2 : S0.swept;
+        if (oh === 'lose' && swept) { if (last) at(t, done); t += 250; return; }
+        if (oh === 'lose') sweep(si, t, false, h);
+        else if (oh === 'push') {
+          at(t, late => { if (!late) { fx('dealer', { act: 'knock', x: pos.x, z: pos.z }); fx('sfx', { name: 'knock', pos }); } });
+          S0.stacks.filter(x => x.h === h).forEach(x => tween(x.g, t + 160, 260, {}, { arc: 0.03 }));
+        } else pay(si, oh === 'bj' ? Math.floor(bet * 1.5) : bet, t, false, h);
+        if (last) at(t + 620, done); // just after the payout lands (t + 580)
+        t += 820;
+      });
+    }
+    T.free = t;
+  }
+  // end of the hand: everything still moving finishes, the cards go to the discard holder, the seat results clear
+  function collect(now, instant) {
+    flush();
+    const cards = [...T.cards.values()]; T.cards.clear();
+    if (instant) cards.forEach(c => bjGroup.remove(c.g));
+    else if (cards.length) {
+      fx('dealer', { act: 'sweep', x: BX + 0.4, z: BZ + 0.6 }); fx('sfx', { name: 'cardSweep', pos: DISCARD });
+      cards.forEach((c, j) => tween(c.g, now + j * 45, 430, { x: DISCARD.x, y: DISCARD.y, z: DISCARD.z, ry: DISCARD_RY }, { arc: 0.08, flip: c.faceUp ? { mesh: c.mesh, to: Math.PI } : null,
+        land: () => { bjGroup.remove(c.g); T.discarded = (T.discarded + 1) % 260; pile.scale.y = Math.max(0.001, T.discarded * 0.0004); pile.position.y = 0.012 + pile.scale.y / 2; } }));
+    }
+    T.seats.forEach(S0 => { S0.out = ''; S0.swept = false; S0.swept2 = false; S0.split = false; });
+    T.settled = false; T.free = now;
+  }
+  function refresh() {
+    const st = T.st; if (!st) return;
     for (let si = 0; si < 4; si++) {
-      const s = (st.seats || [])[si];
-      if (s && s.cards && s.cards.length && si !== mySeat) {
-        const bust = s.total > 21, col = /Win|Blackjack!/.test(s.result) ? '#7dff9b' : s.result ? '#ff8a8a' : st.phase === 'play' && st.turn === si ? '#ffd34a' : '#fbf1df';
-        W.setLabel('bs' + si, (st.phase === 'play' && st.turn === si ? '> ' : '') + (bust ? 'BUST ' : '') + s.total, s.result || (s.name + ' - bet ' + s.bet), col);
+      const s = (st.seats || [])[si], S0 = T.seats[si], landed = [], landed2 = [];
+      for (const [k, c] of T.cards) if (c.landed) { if (k.startsWith('s' + si + '_')) landed.push(c.code); else if (k.startsWith('s' + si + 'b_')) landed2.push(c.code); }
+      if (s && landed.length && si !== T.mine) {
+        const show = cs => { const t = S.handTotal(cs); return (t > 21 ? 'BUST ' : '') + t; }, turn = st.phase === 'play' && st.turn === si;
+        const col = S0.out === 'win' || S0.out === 'bj' ? '#7dff9b' : S0.out === 'lose' ? '#ff8a8a' : S0.out === 'push' ? '#f5d27a' : turn ? '#ffd34a' : '#fbf1df';
+        const bet = s.bet + (s.bet2 || 0);
+        W.setLabel('bs' + si, (turn ? '> ' : '') + show(landed) + (landed2.length ? '  |  ' + show(landed2) : ''), S0.out ? (s.cards2 ? s.result + ' / ' + s.result2 : s.result) : s.name + ' · bet ' + bet.toLocaleString(), col);
       } else W.setLabel('bs' + si, null);
     }
-    W.setLabel('bd', dc.length ? 'Dealer ' + (st.dtotal != null ? st.dtotal : '?') : null, dc.length && st.dtotal == null ? 'hole card hidden' : '', '#f5d27a');
-  };
-  W.updaters.push((dt, now) => {
-    for (const s of slots.values()) {
-      const w = s.w, u = Math.max(0, Math.min(1, (now - s.t0) / 380));
-      if (now < s.t0) { s.g.visible = false; continue; }
-      s.g.visible = true;
-      const e = 1 - Math.pow(1 - u, 3);
-      s.g.position.set(s.from.x + (w.x - s.from.x) * e, s.from.y + (w.y - s.from.y) * e + Math.sin(u * Math.PI) * 0.22, s.from.z + (w.z - s.from.z) * e);
-      s.g.rotation.y = w.rot + (1 - e) * 2.4;
-      if (s.flip) { const f = Math.max(0, Math.min(1, (now - s.flip.t0) / 400)); s.mesh.rotation.x = s.flip.from * (1 - f); s.g.position.y += Math.sin(f * Math.PI) * 0.12; if (f >= 1) s.flip = null; }
+    const dl = [...T.cards].filter(([k, c]) => k[0] === 'd' && c.landed).map(([, c]) => c);
+    if (dl.length) {
+      const up = S.handTotal(dl.filter(c => c.faceUp).map(c => c.code)), hidden = dl.some(c => !c.faceUp);
+      W.setLabel('bd', 'Dealer ' + (up > 21 ? 'BUST ' : '') + up + (hidden ? ' + ?' : ''), hidden ? 'hole card face down' : '', '#f5d27a');
+    } else W.setLabel('bd', null);
+  }
+  const ORDER = []; for (let r = 0; r < 30; r++) { for (let si = 0; si < 4; si++) ORDER.push(`s${si}_${r}`, `s${si}b_${r}`); ORDER.push('d' + r); }
+  // Apply a server snapshot. Safe to call with the same snapshot again (nothing new happens). instant = place everything without
+  // animation or sound (joining mid-round, reconnecting).
+  W.bjShow = (st, mySeat = -1, instant = false) => {
+    const now = performance.now();
+    T.st = st; T.mine = mySeat;
+    const dc = st.dealer || [], seats = st.seats || [];
+    if (instant) {
+      flush(); for (const c of T.cards.values()) bjGroup.remove(c.g); T.cards.clear();
+      T.seats.forEach(S0 => { S0.stacks.forEach(x => bjGroup.remove(x.g)); S0.stacks = []; S0.swept = false; S0.swept2 = false; S0.split = false; S0.out = ''; });
+      T.settled = false; T.free = now;
     }
-  });
-  // bet chips in front of each seat
-  const betGroup = new THREE.Group(); scene.add(betGroup);
-  const bjChipGeo = new THREE.CylinderGeometry(0.04, 0.04, 0.011, 16);
-  W.bjBets = (st) => {
-    betGroup.clear();
-    (st.seats || []).forEach((s, si) => {
-      if (!s || !s.bet) return;
-      const p = seatsPos[si];
-      chipStack(betGroup, BX + Math.cos(p.a) * 1.05, BZ + Math.sin(p.a) * 1.05, 0.84, s.bet, 12);
+    if (!dc.length && (T.cards.size || T.settled)) collect(now, instant);
+    // wagers: a new bet, a double (a second stack beside the first), or chips going back to the player
+    for (let si = 0; si < 4; si++) {
+      const s = seats[si], S0 = T.seats[si], bet = s ? s.bet : 0, split = !!(s && s.cards2);
+      if (split && !S0.split) { // a split: the chips already down slide to the left half of the circle, the new wager goes on the right
+        S0.split = true;
+        for (const x of S0.stacks) { x.h = 0; const p = stackSpot(si, x.role, 0); if (instant) x.g.position.set(p.x, FELT, p.z); else tween(x.g, now, 300, { x: p.x, y: FELT, z: p.z }, { arc: 0.02 }); }
+      }
+      const hands = split ? [[0, s.bet, S0.swept], [1, s.bet2, S0.swept2]] : [[null, bet, S0.swept]];
+      for (const [h, amt, swept] of hands) {
+        const shown = S0.stacks.filter(x => x.role !== 'pay' && x.h === h).reduce((a, x) => a + x.amt, 0);
+        if (amt > shown && !swept && !S0.out) placeBet(si, amt - shown, shown ? 'double' : 'bet', now, instant, si === mySeat, h);
+      }
+      if (!bet && S0.stacks.length) giveBack(si, now, instant);
+    }
+    // cards, in real dealing order: one to each seat, then the dealer, twice; hits and the dealer's draws follow on the same clock
+    const want = new Map();
+    dc.forEach((c, i) => want.set('d' + i, { code: c, spot: dealerCard(i) }));
+    seats.forEach((s, si) => {
+      if (!s || !s.cards) return;
+      const sp = !!s.cards2;
+      s.cards.forEach((c, i) => want.set(`s${si}_${i}`, { code: c, spot: seatCard(si, i, sp ? 0 : null) }));
+      if (sp) s.cards2.forEach((c, i) => want.set(`s${si}b_${i}`, { code: c, spot: seatCard(si, i, 1) }));
     });
+    // a split happening now: the pair already on the felt slides apart (the second card becomes the first card of hand 2), then each hand is dealt its second card
+    seats.forEach((s, si) => {
+      if (!s || !s.cards2 || T.cards.has(`s${si}b_0`)) return;
+      const c0 = T.cards.get(`s${si}_0`), c1 = T.cards.get(`s${si}_1`);
+      if (!c0 || !c1 || c1.code !== s.cards2[0]) return;
+      T.cards.delete(`s${si}_1`); T.cards.set(`s${si}b_0`, c1);
+      const t = Math.max(now, T.free); if (!instant) T.free = t + 380;
+      for (const [c, spot] of [[c0, seatCard(si, 0, 0)], [c1, seatCard(si, 0, 1)]]) {
+        c.spot = spot;
+        if (instant) { c.g.position.set(spot.x, spot.y, spot.z); c.g.rotation.y = spot.ry; } else tween(c.g, t, 320, { x: spot.x, y: spot.y, z: spot.z, ry: spot.ry }, { arc: 0.03 });
+      }
+      if (!instant) at(t + 220, late => { if (!late) fx('sfx', { name: 'cardSlide', pos: seatCard(si, 0, 1) }); });
+    });
+    for (const [k, c] of T.cards) if (!want.has(k)) { bjGroup.remove(c.g); T.cards.delete(k); }
+    // reveals wait until every new card in this snapshot is out (a double on the last seat arrives together with the dealer's turn)
+    const reveals = [];
+    for (const key of ORDER) {
+      const w = want.get(key); if (!w) continue;
+      const c = T.cards.get(key);
+      if (!c) {
+        const hole = key === 'd1' && !instant && w.code !== '??'; // a known hole card (dealer blackjack) still arrives face down, then turns over
+        const nc = deal(key, w.code, w.spot, now, instant, hole);
+        if (hole) reveals.push([nc, w.code]);
+      } else if (c.code !== w.code) {
+        if (c.code === '??') reveals.push([c, w.code]);
+        else { bjGroup.remove(c.g); T.cards.delete(key); deal(key, w.code, w.spot, now, true); }
+      }
+    }
+    // a bust loses at once: the dealer takes those chips as soon as the card lands
+    if (st.phase === 'play' || st.phase === 'dealer') seats.forEach((s, si) => {
+      const S0 = T.seats[si];
+      if (!s || !s.bet || !S0.stacks.length) return;
+      const busts = s.cards2 ? [[0, s.total, S0.swept], [1, s.total2, S0.swept2]] : [[null, s.total, S0.swept]];
+      for (const [h, tot, swept] of busts) if (tot > 21 && !swept) { const t = Math.max(now, T.free) + 250; if (!instant) T.free = t + 600; sweep(si, t, instant, h); }
+    });
+    for (const [c, code] of reveals) reveal(c, code, now, instant);
+    if (st.phase === 'done' && !T.settled) { T.settled = true; settle(st, now, instant); }
+    refresh();
   };
+  // betting-circle rings: the player's colour while seated, pulsing gold on their turn, green / gold / red once their hand is settled
+  const OUTC = { win: '#46e07a', bj: '#46e07a', push: '#f5d27a', lose: '#ff5a5a' };
+  const ringGeo = new THREE.RingGeometry(0.205, 0.232, 48);
+  const rings = seatsPos.map((p, si) => {
+    const m = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -2 }));
+    const q = onSeat(si, R_BET); m.rotation.x = -Math.PI / 2; m.position.set(q.x, FELT + 0.002, q.z); m.visible = false; scene.add(m); return m;
+  });
+  W.updaters.push((dt, now) => {
+    for (const tw of [...tweens]) if (now >= tw.t0) stepTween(tw, now);
+    if (events.length) { events.sort((a, b) => a.t - b.t); while (events.length && events[0].t <= now) { const ev = events.shift(); ev.fn(now - ev.t > LATE); } }
+    const st = T.st;
+    rings.forEach((m, si) => {
+      const S0 = T.seats[si], s = st && st.seats && st.seats[si];
+      let col = null, op = 0;
+      if (S0.out && s && s.id === S0.outId) { col = OUTC[S0.out]; op = 0.9; } // not on a chair someone has left
+      else if (S0.out) { col = null; op = 0; }
+      else if (s && st.phase === 'play' && st.turn === si) { col = '#ffd34a'; op = 0.6 + 0.3 * Math.sin(now / 160); }
+      else if (s) { col = s.color || '#f5d27a'; op = 0.5; }
+      m.visible = op > 0; if (col) m.material.color.set(col); m.material.opacity = op;
+    });
+  });
 
   // ---------------- crash wall screen + terminals
   const crash = canvasTex(1024, 512);

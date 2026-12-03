@@ -132,7 +132,7 @@ export function createAvatar(color = '#e5484d') {
 
   const av = {
     root, body, legs, arms, head, faceMat, color, eq: {},
-    state: 0, t: Math.random() * 10, emote: null, emoteT: 0, emoteDur: 0, speed: 0,
+    state: 0, t: Math.random() * 10, emote: null, emoteT: 0, emoteDur: 0, speed: 0, gest: null,
     setLook(eq = {}) {
       for (const s of Object.keys(slots)) {
         if (av.eq[s] === eq[s]) continue;
@@ -145,6 +145,12 @@ export function createAvatar(color = '#e5484d') {
     playEmote(name) {
       av.emote = name; av.emoteT = 0;
       av.emoteDur = { Wave: 1.6, ThumbsUp: 1.4, Laugh: 1.6, Cheer: 1.6, Dance: 3.5, Heart: 1.8, Clap: 1.6 }[name] || 1.5;
+    },
+    // Short table gestures with no emote bubble. side = where the target is, -1..1 along the avatar's own x (+ = its left).
+    // Dealer: 'deal' 'flip' 'sweep' 'pay' 'knock'. Seated player: 'bet' 'tap' (hit) 'waveoff' (stand).
+    act(name, side = 0) {
+      const dur = { deal: 0.42, flip: 0.55, sweep: 0.6, pay: 0.6, knock: 0.45, bet: 0.6, tap: 0.55, waveoff: 0.7 }[name];
+      if (dur) av.gest = { name, side: Math.max(-1, Math.min(1, side)), t: 0, dur };
     },
     update(dt) {
       av.t += dt;
@@ -182,6 +188,22 @@ export function createAvatar(color = '#e5484d') {
           case 'Clap': { const c = Math.abs(Math.sin(e * 14)); L.rotation.x = R.rotation.x = -1.3 * k; L.rotation.y = -(0.3 + c * 0.4) * k; R.rotation.y = (0.3 + c * 0.4) * k; break; }
         }
         if (e >= av.emoteDur) av.emote = null;
+      }
+      if (av.gest) {
+        const G = av.gest; G.t += dt;
+        const u = Math.min(1, G.t / G.dur), k = Math.sin(u * Math.PI), sd = G.side, R = arms[1], L = arms[0];
+        const arm = (G.name === 'pay' || G.name === 'sweep') && sd > 0.25 ? L : R; // the dealer uses the hand nearer the seat for chips
+        switch (G.name) {
+          case 'deal': R.rotation.x = -0.35 - 1.05 * k; R.rotation.z = (-0.35 + (sd * 0.8 + 0.35) * Math.min(1, u * 1.6)) * k; head.rotation.y = sd * 0.25 * k; break;
+          case 'flip': R.rotation.x = -0.4 - 0.95 * k; R.rotation.z = sd * 0.5 * k; R.rotation.y = Math.sin(u * Math.PI * 2) * 0.6 * k; break;
+          case 'sweep': arm.rotation.x = -0.4 - 1.05 * k; arm.rotation.z = sd * 0.8 * (1 - u) * k; head.rotation.y = sd * 0.3 * k; break;
+          case 'pay': arm.rotation.x = -0.4 - 1.0 * k; arm.rotation.z = sd * 0.8 * Math.min(1, u * 1.8) * k; head.rotation.y = sd * 0.3 * k; break;
+          case 'knock': R.rotation.x = -0.4 - 0.85 * k - Math.abs(Math.sin(u * Math.PI * 4)) * 0.12; R.rotation.z = sd * 0.6 * k; break;
+          case 'bet': R.rotation.x = -0.75 - 0.6 * k; R.rotation.z = 0.15 * k; break;
+          case 'tap': R.rotation.x = -0.75 - 0.4 * k - Math.abs(Math.sin(u * Math.PI * 4)) * 0.12 * k; break;
+          case 'waveoff': R.rotation.x = -0.75 - 0.45 * k; R.rotation.z = Math.sin(u * Math.PI * 5) * 0.35 * k; break;
+        }
+        if (u >= 1) av.gest = null;
       }
       const ft = faceTexture(face);
       if (faceMat.map !== ft) { faceMat.map = ft; faceMat.needsUpdate = true; }
